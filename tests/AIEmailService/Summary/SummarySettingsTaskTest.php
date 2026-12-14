@@ -33,14 +33,14 @@ final class SummarySettingsTaskTest extends TestCase
         $mail = new SummarySettingsRcmail();
         $this->user = new SummarySettingsUser();
         $mail->user = $this->user;
-        $this->instanceProperty->setValue($mail);
+        $this->instanceProperty->setValue(null, $mail);
         $this->task = (new \ReflectionClass(SettingsTask::class))->newInstanceWithoutConstructor();
     }
 
     protected function tearDown(): void
     {
         $_POST = $this->originalPost;
-        $this->instanceProperty->setValue($this->originalInstance);
+        $this->instanceProperty->setValue(null, $this->originalInstance);
     }
 
     public function testSettingsPageShowsSummaryAndTranslationControls(): void

@@ -37,7 +37,7 @@ final class SaveComposeOptionsActionTest extends TestCase
         $mail = new ComposeOptionsRcmail();
         $this->user = new ComposeOptionsUser();
         $mail->user = $this->user;
-        $this->instanceProperty->setValue($mail);
+        $this->instanceProperty->setValue(null, $mail);
 
         Settings::setStyles(['professional', 'casual']);
         Settings::setLengths(['short', 'medium', 'long']);
@@ -47,7 +47,7 @@ final class SaveComposeOptionsActionTest extends TestCase
     protected function tearDown(): void
     {
         $_POST = $this->originalPost;
-        $this->instanceProperty->setValue($this->originalInstance);
+        $this->instanceProperty->setValue(null, $this->originalInstance);
     }
 
     public function testButtonRequestSavesAllChoicesAndPreservesOtherPreferences(): void

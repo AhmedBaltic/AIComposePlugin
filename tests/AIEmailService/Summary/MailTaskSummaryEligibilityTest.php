@@ -30,7 +30,7 @@ final class MailTaskSummaryEligibilityTest extends TestCase
         $mail->config = new SummaryEligibilityConfig();
         $mail->user = new SummaryEligibilityUser();
         $mail->output = new SummaryEligibilityOutput();
-        $instance->setValue($mail);
+        $instance->setValue(null, $mail);
         $_GET['_uid'] = '42';
 
         try {
@@ -65,7 +65,7 @@ final class MailTaskSummaryEligibilityTest extends TestCase
             self::assertArrayNotHasKey('aiSummaryAutoEligible', $mail->output->env);
         } finally {
             $_GET = $originalGet;
-            $instance->setValue($original);
+            $instance->setValue(null, $original);
         }
     }
 }

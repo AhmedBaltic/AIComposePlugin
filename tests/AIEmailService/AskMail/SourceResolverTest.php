@@ -390,7 +390,7 @@ final class SourceResolverTest extends TestCase
         $storage = new SourceResolverStorage(['INBOX' => 7]);
         $rcmail = new SourceResolverRcmail();
         $rcmail->storage = $storage;
-        $instance->setValue($rcmail);
+        $instance->setValue(null, $rcmail);
 
         try {
             // Same four-argument call shape used by AskMailAction.
@@ -400,7 +400,7 @@ final class SourceResolverTest extends TestCase
             self::assertSame(['INBOX'], $storage->setFolderCalls);
             self::assertSame(['42'], $storage->getMessageCalls);
         } finally {
-            $instance->setValue($original);
+            $instance->setValue(null, $original);
         }
     }
 

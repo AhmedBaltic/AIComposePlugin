@@ -27,7 +27,7 @@ final class TranslateMessageActionTest extends TestCase
         $mail = new TranslationActionRcmail();
         $mail->user = new TranslationActionUser();
         $mail->config = new TranslationActionConfig();
-        $instance->setValue($mail);
+        $instance->setValue(null, $mail);
 
         try {
             $action = new TranslateMessageAction();
@@ -41,7 +41,7 @@ final class TranslateMessageActionTest extends TestCase
                 ob_end_clean();
             }
         } finally {
-            $instance->setValue($original);
+            $instance->setValue(null, $original);
         }
     }
 
@@ -53,7 +53,7 @@ final class TranslateMessageActionTest extends TestCase
         $mail = new TranslationActionRcmail();
         $mail->user = new TranslationActionUser();
         $mail->config = new TranslationActionConfig();
-        $instance->setValue($mail);
+        $instance->setValue(null, $mail);
 
         try {
             $task = (new \ReflectionClass(MailTask::class))->newInstanceWithoutConstructor();
@@ -67,7 +67,7 @@ final class TranslateMessageActionTest extends TestCase
             $mail->config->enabled = false;
             self::assertFalse($enabled->invoke($task));
         } finally {
-            $instance->setValue($original);
+            $instance->setValue(null, $original);
         }
     }
 }
