@@ -147,8 +147,8 @@ function init() {
         "",
         [item.mailbox, item.filename, item.date].filter(Boolean).join(" · ")
       );
-      const excerpt = createElement("p", "", item.excerpt || "");
-      row.append(link, meta, excerpt);
+      row.append(link, meta);
+      if (item.excerpt) row.append(createElement("p", "", item.excerpt));
       if (Array.isArray(used) && used.includes(item.number)) {
         row.classList.add("aic-ask-cited");
       }
@@ -199,7 +199,14 @@ function init() {
       const data = await request(askAction, {
         question: question.value.trim(),
       });
-      if (["success", "empty", "sources"].includes(data?.status)) {
+      if (data?.status === "clarify") {
+        renderProgress(data.progress);
+        renderSources(data.sources, []);
+        feedback.textContent = label(
+          "ai_ask_clarify",
+          "Your question matches several conversations. Please ask again and name the person, company or topic you mean."
+        );
+      } else if (["success", "empty", "sources"].includes(data?.status)) {
         renderProgress(data.progress);
         answer.textContent = data.answer || "";
         renderSources(data.sources, data.citations);

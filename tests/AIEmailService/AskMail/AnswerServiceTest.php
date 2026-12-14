@@ -278,9 +278,9 @@ final class AnswerServiceTest extends TestCase
         self::assertStringContainsString('complete sentences', $system);
         self::assertStringContainsString('Never mention excerpts, sources, citations', $system);
         self::assertStringContainsString('Cite only the emails that directly support the answer.', $system);
-        self::assertStringContainsString('return {"answer":"","citations":[]}', $system);
+        self::assertStringContainsString('return {"answer":"","needs_clarification":false,"citations":[]}', $system);
         self::assertStringContainsString('the earlier agreement still stands', $system);
-        self::assertStringContainsString('answer briefly for each one', $system);
+        self::assertStringContainsString('is not unclear: answer it for each conversation', $system);
         self::assertStringContainsString('listed from oldest to newest', $system);
         self::assertStringContainsString('if the other side accepts it', $system);
         self::assertStringContainsString('accept one part of a change and leave another part open', $system);
@@ -418,6 +418,94 @@ final class AnswerServiceTest extends TestCase
         self::assertStringContainsString('proposes a change, makes an offer, or asks a question, it is not agreed yet', $system);
         self::assertStringContainsString('first give the last agreement the other side confirmed, with its details, as the current one', $system);
         self::assertStringContainsString('When such an email confirms, promises, or informs, it stands as written.', $system);
+    }
+
+    public function testClarificationRequestKeepsOnlyVerifiedCitations(): void
+    {
+        $result = (new AnswerService(self::provider('{"answer":"","needs_clarification":true,"citations":[2,1,9]}'), []))
+            ->answer('What did we agree?', self::atlasSources())
+        ;
+
+        self::assertTrue($result['needsClarification']);
+        self::assertSame('', $result['answer']);
+        self::assertSame([2, 1], $result['citations']);
+        self::assertFalse($result['unverified']);
+    }
+
+    /**
+     * @dataProvider provideOnlyJsonTrueRequestsClarificationCases
+     */
+    public function testOnlyJsonTrueRequestsClarification(string $flag): void
+    {
+        $result = (new AnswerService(self::provider('{"answer":"PostgreSQL",' . $flag . '"citations":[1]}'), []))
+            ->answer('What database does Project Atlas use?', self::atlasSources())
+        ;
+
+        self::assertFalse($result['needsClarification']);
+        self::assertSame('PostgreSQL', $result['answer']);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function provideOnlyJsonTrueRequestsClarificationCases(): iterable
+    {
+        return [
+            'missing' => [''],
+            'false' => ['"needs_clarification":false,'],
+            'string' => ['"needs_clarification":"true",'],
+            'number' => ['"needs_clarification":1,'],
+            'null' => ['"needs_clarification":null,'],
+        ];
+    }
+
+    public function testPromptAsksForClarificationInsteadOfGuessing(): void
+    {
+        $provider = self::provider('{"answer":"","needs_clarification":false,"citations":[]}');
+        (new AnswerService($provider, []))->answer('What did we agree?', self::atlasSources());
+
+        self::assertNotNull($provider->prompt);
+        $system = $provider->prompt->getSystemInstruction();
+        self::assertStringContainsString('does not name the person, company, project, or topic that would pick one of them, do not answer it', $system);
+        self::assertStringContainsString('"needs_clarification":true,"citations":[2,5]} with the newest email of each matching conversation', $system);
+        self::assertStringNotContainsString('[...]', $system);
+        self::assertStringContainsString('A question that asks for all or every item', $system);
+        self::assertStringContainsString('needs_clarification (true or false)', $system);
+        self::assertStringNotContainsString('answer briefly for each one', $system);
+    }
+
+    public function testJsonFormatIsTheLastInstruction(): void
+    {
+        $provider = self::provider('{"answer":"PostgreSQL","needs_clarification":false,"citations":[1]}');
+        (new AnswerService($provider, []))->answer('What database does Project Atlas use?', self::atlasSources());
+
+        self::assertNotNull($provider->prompt);
+        self::assertStringEndsWith('with no text before or after it.', $provider->prompt->getSystemInstruction());
+        self::assertStringEndsWith("<<<END MAIL 2>>>\n\nReply with the JSON object only.", $provider->prompt->getUserInstruction());
+    }
+
+    public function testClarifyOptionsListEachCitedConversationOnceWithoutMailText(): void
+    {
+        $sources = AnswerService::markConversations([
+            ['number' => 1, 'uid' => '11', 'mailbox' => 'INBOX', 'subject' => 'Espresso machine offer', 'date' => '2026-11-01', 'from' => 'Harbor <h@example.com>', 'filename' => '', 'excerpt' => 'Price 1800 EUR.'],
+            ['number' => 2, 'uid' => '12', 'mailbox' => 'INBOX', 'subject' => 'Chairs delivery', 'date' => '2026-11-02', 'from' => 'Petra <p@example.com>', 'filename' => '', 'excerpt' => 'Delivery on 8 January.'],
+            ['number' => 3, 'uid' => '5', 'mailbox' => 'Sent', 'subject' => 'RE: Espresso machine offer', 'date' => '2026-11-03', 'from' => 'Alice <a@example.com>', 'filename' => '', 'excerpt' => 'Agreed.'],
+            ['number' => 4, 'uid' => '13', 'mailbox' => 'INBOX', 'subject' => 'Expo stand', 'date' => '2026-11-04', 'from' => 'Expo <e@example.com>', 'filename' => '', 'excerpt' => 'Stand B12.'],
+        ], [], 'Sent');
+
+        self::assertSame([
+            ['number' => 1, 'uid' => '12', 'mailbox' => 'INBOX', 'subject' => 'Chairs delivery', 'date' => '2026-11-02'],
+            ['number' => 2, 'uid' => '5', 'mailbox' => 'Sent', 'subject' => 'RE: Espresso machine offer', 'date' => '2026-11-03'],
+        ], AnswerService::clarifyOptions($sources, [1, 2, 3, 99]));
+    }
+
+    public function testClarifyOptionsCountMailsWithoutSubjectSeparately(): void
+    {
+        $sources = AnswerService::markConversations([
+            ['number' => 1, 'uid' => '1', 'mailbox' => 'INBOX', 'subject' => ''],
+            ['number' => 2, 'uid' => '2', 'mailbox' => 'INBOX', 'subject' => ''],
+        ], [], '');
+
+        self::assertSame(['1', '2'], array_column(AnswerService::clarifyOptions($sources, [1, 2]), 'uid'));
+        self::assertSame([], AnswerService::clarifyOptions($sources, []));
     }
 
     /** @return CompletionProviderInterface&object{prompt: ?EmailPrompt} */

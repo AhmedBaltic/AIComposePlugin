@@ -26,6 +26,31 @@ final class AskMailAction extends AbstractAction
         return $provider === 'Ollama' ? self::MAX_SOURCES_OLLAMA : self::MAX_SOURCES;
     }
 
+    /**
+     * What to show when the model asks for a clearer question; null means go on with the answer.
+     * Two or more cited conversations: list them (verified mails only) and drop any answer text.
+     * Fewer and no answer: show the verified mails. Fewer with an answer: null, so a cited answer
+     * is shown normally.
+     *
+     * @param array{answer: string, citations: array<int, int>, needsClarification: bool} $answer
+     * @param array<int, array<string, mixed>>                                            $ordered sources from markConversations(), as numbered in the prompt
+     * @param array<int, array<string, mixed>>                                            $sources the verified sources, for the fallback list
+     *
+     * @return null|array{status: string, sources: array<int, array<string, mixed>>}
+     */
+    public static function clarification(array $answer, array $ordered, array $sources): ?array
+    {
+        if (!$answer['needsClarification']) {
+            return null;
+        }
+        $options = AnswerService::clarifyOptions($ordered, $answer['citations']);
+        if (\count($options) >= 2) {
+            return ['status' => 'clarify', 'sources' => $options];
+        }
+
+        return $answer['answer'] === '' ? ['status' => 'sources', 'sources' => $sources] : null;
+    }
+
     protected function handler(): void
     {
         header('Content-Type: application/json; charset=UTF-8');
@@ -90,6 +115,12 @@ final class AskMailAction extends AbstractAction
             try {
                 [$provider, $providerConfig] = (new SummaryProviderFactory())->create($this->rcmail->config);
                 $answer = (new AnswerService($provider, $providerConfig))->answer($question, $ordered, $names['missing']);
+                $clarification = self::clarification($answer, $ordered, $sources);
+                if ($clarification !== null) {
+                    echo json_encode($clarification + ['progress' => $progress, 'mode' => $matches['mode']]);
+
+                    return;
+                }
                 if ($answer['unverified']) {
                     // The model answered but cited no supplied mail: show the verified mails without the answer.
                     echo json_encode(['status' => 'sources', 'sources' => $sources, 'progress' => $progress, 'mode' => $matches['mode']]);
