@@ -207,24 +207,26 @@ final class RoundcubeFtsSearchTest extends TestCase
                 'INBOX' => ['HEADER SUBJECT "Brightwater Logistics: order"' => [8, 9]],
                 'Sent' => ['HEADER SUBJECT "Brightwater Logistics: order"' => [2]],
             ],
-            ['INBOX/9' => 'Re: Brightwater Logistics: order', 'INBOX/8' => 'Brightwater Logistics: order', 'INBOX/3' => 'Hello']
+            [
+                'INBOX/9' => 'Re: Brightwater Logistics: order',
+                'INBOX/8' => 'Brightwater Logistics: order',
+                'INBOX/3' => 'Hello',
+                'Sent/2' => 'Re: Brightwater Logistics: order',
+            ]
         );
 
         $hits = $this->search($storage)->withConversations([self::hit('INBOX', 9), self::hit('INBOX', 8), self::hit('INBOX', 3)], 8);
 
-        self::assertSame(['INBOX/9', 'INBOX/3', 'INBOX/8', 'Sent/2'], array_map(static function (array $hit): string {
-            return $hit['mailbox_s'] . '/' . $hit['uid_l'];
-        }, $hits));
+        // Each conversation's best hit first; then the Brightwater conversation's other hit and thread mail.
+        self::assertSame(['INBOX/9', 'INBOX/3', 'INBOX/8', 'Sent/2'], self::keys($hits));
         self::assertSame(['HEADER SUBJECT "Brightwater Logistics: order"'], array_values(array_unique($storage->searches)));
     }
 
-    public function testOneLongConversationLeavesRoomForOtherConversations(): void
+    public function testOneLongConversationIsCappedSoOthersGetTheirBestHit(): void
     {
         $storage = new FtsSearchStorage(
             ['INBOX' => ['HEADER SUBJECT "Nordlicht Hotel: chairs"' => [1, 2, 3, 4, 5, 6]]],
-            [
-                'INBOX/6' => 'Re: Nordlicht Hotel: chairs',
-                'INBOX/5' => 'Re: Nordlicht Hotel: chairs',
+            self::subjects('INBOX', range(1, 6), 'Re: Nordlicht Hotel: chairs') + [
                 'INBOX/20' => 'Brightwater Logistics: price',
                 'INBOX/30' => 'Lindqvist Bakery: order',
             ]
@@ -235,16 +237,116 @@ final class RoundcubeFtsSearchTest extends TestCase
             4
         );
 
-        self::assertSame(['INBOX/6', 'INBOX/20', 'INBOX/5', 'INBOX/4'], array_map(static function (array $hit): string {
-            return $hit['mailbox_s'] . '/' . $hit['uid_l'];
-        }, $hits));
+        // Best hits of two conversations fill half of the slots; then the stronger Nordlicht conversation.
+        self::assertSame(['INBOX/6', 'INBOX/20', 'INBOX/5', 'INBOX/4'], self::keys($hits));
+    }
+
+    public function testNewestMailOfAConversationIsAddedToAnOldHit(): void
+    {
+        $storage = new FtsSearchStorage(
+            ['INBOX' => ['HEADER SUBJECT "Nordlicht Hotel: chairs"' => [1, 2, 3, 4, 5, 6]]],
+            self::subjects('INBOX', range(1, 6), 'Re: Nordlicht Hotel: chairs')
+        );
+
+        $hits = $this->search($storage)->withConversations([self::hit('INBOX', 2)], 2);
+
+        self::assertSame(['INBOX/2', 'INBOX/6'], self::keys($hits));
+    }
+
+    public function testNewestMailIsFoundAcrossFoldersByDate(): void
+    {
+        $storage = new FtsSearchStorage(
+            [
+                'INBOX' => ['HEADER SUBJECT "Nordlicht Hotel: chairs"' => [1, 9]],
+                'Sent' => ['HEADER SUBJECT "Nordlicht Hotel: chairs"' => [3]],
+            ],
+            [
+                'INBOX/1' => ['subject' => 'Nordlicht Hotel: chairs', 'date' => '2026-11-10'],
+                'INBOX/9' => ['subject' => 'Re: Nordlicht Hotel: chairs', 'date' => '2026-11-18'],
+                'Sent/3' => ['subject' => 'Re: Nordlicht Hotel: chairs', 'date' => '2026-12-03'],
+            ]
+        );
+
+        $hits = $this->search($storage)->withConversations([self::hit('INBOX', 1)], 2);
+
+        self::assertSame(['INBOX/1', 'Sent/3'], self::keys($hits));
+    }
+
+    public function testConversationWithSeveralHitsComesBeforeOneLuckyHit(): void
+    {
+        $storage = new FtsSearchStorage([], self::subjects('INBOX', [2, 3, 4], 'Re: Nordlicht Hotel: chairs') + [
+            'INBOX/10' => 'Lindqvist Bakery: counters',
+        ]);
+
+        $hits = $this->search($storage)->withConversations(
+            [self::hit('INBOX', 10), self::hit('INBOX', 2), self::hit('INBOX', 3), self::hit('INBOX', 4)],
+            2
+        );
+
+        self::assertSame(['INBOX/2', 'INBOX/3'], self::keys($hits));
+    }
+
+    public function testConversationAddsAtMostThreadCapMailsThatMatchedNothing(): void
+    {
+        $storage = new FtsSearchStorage(
+            ['INBOX' => ['HEADER SUBJECT "Big project: plan"' => range(11, 20)]],
+            self::subjects('INBOX', range(11, 20), 'Re: Big project: plan') + [
+                'INBOX/31' => 'Customer A order', 'INBOX/32' => 'Customer B order', 'INBOX/33' => 'Customer C order',
+                'INBOX/34' => 'Customer D order', 'INBOX/35' => 'Customer E order', 'INBOX/36' => 'Customer F order',
+            ]
+        );
+
+        $hits = $this->search($storage)->withConversations(array_map(
+            static fn (int $uid): array => self::hit('INBOX', $uid),
+            [20, 31, 32, 33, 34, 35, 36]
+        ), 8);
+
+        // Half of the slots: best hits; then threadCap(8) = 3 newest project mails; then the next best hit.
+        self::assertSame(3, RoundcubeFtsSearch::threadCap(8));
+        self::assertSame(['INBOX/20', 'INBOX/31', 'INBOX/32', 'INBOX/33', 'INBOX/19', 'INBOX/18', 'INBOX/17', 'INBOX/34'], self::keys($hits));
+    }
+
+    public function testRepeatedMailingsWithTheSameSubjectAreNotAConversation(): void
+    {
+        $newsletter = ['subject' => 'Webinar: closing deals', 'from' => 'news@vendor.example', 'to' => 'alice@test.local'];
+        $storage = new FtsSearchStorage(
+            ['INBOX' => ['HEADER SUBJECT "Webinar: closing deals"' => [1, 2, 3, 4]]],
+            ['INBOX/1' => $newsletter, 'INBOX/2' => $newsletter, 'INBOX/3' => $newsletter, 'INBOX/4' => $newsletter]
+        );
+
+        // Several hits: each counts on its own, and no subject search is made.
+        $hits = $this->search($storage)->withConversations([self::hit('INBOX', 1), self::hit('INBOX', 2)], 8);
+        self::assertSame(['INBOX/1', 'INBOX/2'], self::keys($hits));
+        self::assertSame([], $storage->searches);
+
+        // One hit: the subject search finds only more mailings, so none of them is added.
+        $hits = $this->search($storage)->withConversations([self::hit('INBOX', 3)], 8);
+        self::assertSame(['INBOX/3'], self::keys($hits));
+    }
+
+    public function testMailsWithTheSameSubjectFromOtherPeopleAreLeftOut(): void
+    {
+        $storage = new FtsSearchStorage(
+            ['INBOX' => ['HEADER SUBJECT "Invoice 2026"' => [5, 6, 7, 8]]],
+            [
+                'INBOX/5' => ['subject' => 'Invoice 2026', 'from' => 'Petra <petra@nordlicht.example>', 'to' => 'Alice <alice@test.local>'],
+                'INBOX/6' => ['subject' => 'Re: Invoice 2026', 'from' => 'alice@test.local', 'to' => 'petra@nordlicht.example'],
+                'INBOX/7' => ['subject' => 'Invoice 2026', 'from' => 'bob@other.example', 'to' => 'alice@test.local'],
+                'INBOX/8' => ['subject' => 'Invoice 2026 reminder', 'from' => 'petra@nordlicht.example', 'to' => 'alice@test.local'],
+            ]
+        );
+
+        $hits = $this->search($storage, ['ALICE@test.local'])->withConversations([self::hit('INBOX', 5)], 8);
+
+        // 7 shares only the user's own address; 8 only contains the subject.
+        self::assertSame(['INBOX/5', 'INBOX/6'], self::keys($hits));
     }
 
     public function testConversationsStopAtTheLimit(): void
     {
         $storage = new FtsSearchStorage(
             ['INBOX' => ['HEADER SUBJECT "Long conversation"' => [1, 2, 3, 4]]],
-            ['INBOX/4' => 'Re: Long conversation']
+            self::subjects('INBOX', [1, 2, 3, 4], 'Re: Long conversation')
         );
 
         self::assertCount(3, $this->search($storage)->withConversations([self::hit('INBOX', 4)], 3));
@@ -258,12 +360,41 @@ final class RoundcubeFtsSearchTest extends TestCase
         self::assertSame([], $storage->searches);
     }
 
-    private function search(FtsSearchStorage $storage): RoundcubeFtsSearch
+    /** @param array<int, string> $ownAddresses */
+    private function search(FtsSearchStorage $storage, array $ownAddresses = []): RoundcubeFtsSearch
     {
         $rcmail = new FtsSearchRcmail();
         $rcmail->storage = $storage;
+        if ($ownAddresses !== []) {
+            $rcmail->user = new FtsSearchUser($ownAddresses);
+        }
 
         return new RoundcubeFtsSearch($rcmail);
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $hits
+     *
+     * @return array<int, string>
+     */
+    private static function keys(array $hits): array
+    {
+        return array_map(static fn (array $hit): string => $hit['mailbox_s'] . '/' . $hit['uid_l'], $hits);
+    }
+
+    /**
+     * @param array<int, int> $uids
+     *
+     * @return array<string, string>
+     */
+    private static function subjects(string $folder, array $uids, string $subject): array
+    {
+        $subjects = [];
+        foreach ($uids as $uid) {
+            $subjects[$folder . '/' . $uid] = $subject;
+        }
+
+        return $subjects;
     }
 
     /** @return array<string, mixed> */
@@ -280,6 +411,28 @@ final class FtsSearchRcmail extends \rcmail
     }
 }
 
+final class FtsSearchUser extends \rcube_user
+{
+    /** @var array<int, string> */
+    private array $addresses;
+
+    /** @param array<int, string> $addresses */
+    public function __construct(array $addresses)
+    {
+        $this->addresses = $addresses;
+    }
+
+    /**
+     * @param bool $default
+     *
+     * @return array<int, array<string, string>>
+     */
+    public function list_emails($default = false)
+    {
+        return array_map(static fn (string $email): array => ['email' => $email], $this->addresses);
+    }
+}
+
 final class FtsSearchStorage
 {
     /** @var array<int, string> */
@@ -288,7 +441,7 @@ final class FtsSearchStorage
     /** @var array<string, array<string, null|array<int, int>>> UIDs per folder and search command; null fails */
     private array $results;
 
-    /** @var array<string, string> Subject per "folder/uid" */
+    /** @var array<string, array{subject: string, date?: string, from?: string, to?: string}|string> Headers per "folder/uid" */
     private array $subjects;
 
     /** @var array<int, string> */
@@ -298,10 +451,10 @@ final class FtsSearchStorage
     private array $sizes;
 
     /**
-     * @param array<string, array<string, null|array<int, int>>> $results
-     * @param array<string, string>                              $subjects
-     * @param array<int, string>                                 $folders
-     * @param array<string, int>                                 $sizes    mails per folder; 0 when not given
+     * @param array<string, array<string, null|array<int, int>>>                                      $results
+     * @param array<string, array{subject: string, date?: string, from?: string, to?: string}|string> $subjects subject, or headers; the date defaults to the UID
+     * @param array<int, string>                                                                      $folders
+     * @param array<string, int>                                                                      $sizes    mails per folder; 0 when not given
      */
     public function __construct(array $results, array $subjects = [], array $folders = ['INBOX', 'Sent', 'Trash'], array $sizes = [])
     {
@@ -337,12 +490,18 @@ final class FtsSearchStorage
 
     public function get_message_headers(int $uid, string $folder): ?\rcube_message_header
     {
-        $subject = $this->subjects[$folder . '/' . $uid] ?? null;
-        if ($subject === null) {
+        $data = $this->subjects[$folder . '/' . $uid] ?? null;
+        if ($data === null) {
             return null;
         }
+        $data = \is_string($data) ? ['subject' => $data] : $data;
         $headers = new FtsSearchHeader();
-        $headers->subject = $subject;
+        $headers->uid = $uid;
+        $headers->subject = $data['subject'];
+        $headers->timestamp = isset($data['date']) ? (int) strtotime($data['date']) : $uid;
+        $headers->from = $data['from'] ?? '';
+        $headers->to = $data['to'] ?? '';
+        $headers->cc = '';
 
         return $headers;
     }

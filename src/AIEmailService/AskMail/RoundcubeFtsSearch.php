@@ -43,79 +43,97 @@ final class RoundcubeFtsSearch
     }
 
     /**
-     * Adds the other mails of each hit's conversation (same subject without Re:/Fwd:)
-     * after it, so a short reply such as "That date works for us" reaches the answer
-     * model together with the mail it answers. First, up to half of the slots go to the
-     * best hit of each separate conversation, so one long conversation cannot take every
-     * slot from a question about several customers or deals.
+     * Chooses the mails for the answer model by conversation (same subject without Re:/Fwd:).
+     * Conversations are ranked by the sum of their best three hit scores, so a conversation with
+     * several matching mails beats one lucky mail, but a huge thread cannot win by size alone.
+     * Matching mails (hits) are evidence and come before thread mails that matched nothing:
+     * 1. each conversation in turn adds its best hit and its newest mail, until half of the slots
+     *    are used, so the model never takes an old mail for the latest state of a thread;
+     * 2. those conversations add their other hits, at most half of the slots each;
+     * 3. every further conversation adds its best hit;
+     * 4. the conversations from step 1 add up to threadCap() of their newest other mails;
+     * 5. slots left go to the remaining hits, then the remaining thread mails.
+     * A mail found by subject joins a conversation only with exactly the same subject and, when the
+     * hits name other people, at least one shared address besides the user's own, so generic
+     * subjects such as "Invoice" do not merge unrelated mails. The result has at most $limit mails.
      *
-     * @param array<int, array<string, mixed>> $hits
+     * @param array<int, array<string, mixed>> $hits fused hits, best first
      *
      * @return array<int, array<string, mixed>>
      */
     public function withConversations(array $hits, int $limit): array
     {
         $started = microtime(true);
-        $result = [];
-        $seen = [];
-        $subjects = [];
-        $covered = [];
-        $coverage = max(1, intdiv($limit, 2));
-        foreach ($hits as $hit) {
-            if (\count($result) >= $coverage) {
-                break;
-            }
-            $key = self::hitKey($hit);
-            if ($key === null || isset($seen[$key])) {
-                continue;
-            }
-            $subject = $this->hitSubject($hit, $key, $subjects);
-            // Mails with a short or unreadable subject each count as their own conversation.
-            $conversation = mb_strlen($subject, 'UTF-8') < 8 ? $key : mb_strtolower($subject, 'UTF-8');
-            if (isset($covered[$conversation])) {
-                continue;
-            }
-            $covered[$conversation] = true;
-            $seen[$key] = true;
-            $result[] = $hit;
-        }
-        $searched = [];
-        foreach ($hits as $hit) {
-            if (\count($result) >= $limit || microtime(true) - $started > 10) {
-                break;
-            }
+        $headers = $this->mailHeaders(array_values(array_filter(array_map([self::class, 'hitKey'], $hits))));
+        $conversations = [];
+        foreach (array_values($hits) as $position => $hit) {
             $key = self::hitKey($hit);
             if ($key === null) {
                 continue;
             }
-            if (!isset($seen[$key])) {
-                $seen[$key] = true;
-                $result[] = $hit;
-            }
-            $subject = $this->hitSubject($hit, $key, $subjects);
-            if (mb_strlen($subject, 'UTF-8') < 8 || isset($searched[$subject])) {
+            $subject = $headers[$key]['subject'] ?? '';
+            // Mails with a short or unreadable subject each count as their own conversation.
+            $id = mb_strlen($subject, 'UTF-8') < 8 ? "\0" . $key : mb_strtolower($subject, 'UTF-8');
+            $conversations[$id] ??= ['subject' => $subject, 'hits' => [], 'score' => 0.0];
+            if (isset($conversations[$id]['hits'][$key])) {
                 continue;
             }
-            $searched[$subject] = true;
-            try {
-                $siblings = $this->searchFolders('HEADER SUBJECT "' . $subject . '"', 10, 'thread');
-            } catch (\RuntimeException $error) {
-                // The hits found so far still reach the answer model.
-                $siblings = [];
+            if (\count($conversations[$id]['hits']) < 3) {
+                $rank = $hit['rank'] ?? null;
+                $conversations[$id]['score'] += \is_int($rank) || \is_float($rank) ? (float) $rank : 1 / (61 + $position);
             }
-            foreach ($siblings as $sibling) {
-                $siblingKey = $sibling['mailbox_s'] . "\0" . $sibling['uid_l'];
-                if (\count($result) >= $limit) {
-                    break;
-                }
-                if (!isset($seen[$siblingKey])) {
-                    $seen[$siblingKey] = true;
-                    $result[] = $sibling;
+            $conversations[$id]['hits'][$key] = $hit;
+        }
+        $ownAddresses = $this->ownAddresses();
+        foreach ($conversations as $id => $conversation) {
+            // Repeated mailings such as newsletters share a subject but are not a conversation: none
+            // of them is a reply or the user's own mail. Each one then counts on its own.
+            if (\count($conversation['hits']) > 1 && !self::isThread(array_keys($conversation['hits']), $headers, $ownAddresses)) {
+                unset($conversations[$id]);
+                foreach ($conversation['hits'] as $key => $hit) {
+                    $conversations["\0" . $key] = ['subject' => $conversation['subject'], 'hits' => [$key => $hit], 'score' => $conversation['score'] / \count($conversation['hits'])];
                 }
             }
         }
+        uasort($conversations, static fn (array $left, array $right): int => $right['score'] <=> $left['score']);
 
-        return $result;
+        $half = max(1, intdiv($limit, 2));
+        $cap = self::threadCap($limit);
+        $selected = [];
+        $threads = [];
+        // 1. Each conversation in turn: its best hit and its newest mail, until half of the slots are used.
+        foreach ($conversations as $id => $conversation) {
+            if (\count($selected) >= $half) {
+                break;
+            }
+            $threads[$id] = microtime(true) - $started > 10 ? [] : $this->thread($id, $conversation, $headers, $ownAddresses);
+            $first = array_merge(\array_slice(array_values($conversation['hits']), 0, 1), \array_slice($threads[$id], 0, 1));
+            self::take($first, $selected, 2, $limit, $conversation['hits']);
+        }
+        // 2. Best conversation first, one at a time: its other hits (at most half of the slots),
+        //    then up to threadCap() of its newest mails that matched nothing.
+        foreach ($threads as $id => $thread) {
+            $hits = array_values($conversations[$id]['hits']);
+            self::take($hits, $selected, $half, $limit, $conversations[$id]['hits']);
+            self::take($thread, $selected, $cap, $limit, $conversations[$id]['hits']);
+        }
+        // 3. The best hit of every further conversation, then any remaining hits.
+        foreach ($conversations as $id => $conversation) {
+            $hits = array_values($conversation['hits']);
+            self::take($hits, $selected, 1, $limit, $conversation['hits']);
+        }
+        foreach ($conversations as $id => $conversation) {
+            $hits = array_values($conversation['hits']);
+            self::take($hits, $selected, $limit, $limit, $conversation['hits']);
+        }
+
+        return array_values($selected);
+    }
+
+    /** How many mails that matched nothing a conversation may add (its newest first). */
+    public static function threadCap(int $limit): int
+    {
+        return max(3, min(5, intdiv($limit, 4)));
     }
 
     /**
@@ -391,26 +409,171 @@ final class RoundcubeFtsSearch
     }
 
     /**
-     * The hit's subject without reply prefixes, read once per mail; '' when it cannot be read.
+     * The other mails of a conversation found by subject, newest first.
      *
-     * @param array<string, mixed>  $hit
-     * @param array<string, string> $subjects
+     * @param array{subject: string, hits: array<string, array<string, mixed>>, score: float}                                        $conversation
+     * @param array<string, array{subject: string, time: int, addresses: array<int, string>, from: array<int, string>, reply: bool}> $headers
+     * @param array<int, string>                                                                                                     $ownAddresses
+     *
+     * @return array<int, array<string, mixed>>
      */
-    private function hitSubject(array $hit, string $key, array &$subjects): string
+    private function thread(string $id, array $conversation, array &$headers, array $ownAddresses): array
     {
-        if (!\array_key_exists($key, $subjects)) {
-            $folder = $hit['mailbox_s'] ?? null;
-            $uid = $hit['uid_l'] ?? null;
-            try {
-                $subjects[$key] = \is_string($folder) && \is_int($uid)
-                    ? self::baseSubject((string) $this->rcmail->storage->get_message_headers($uid, $folder)->get('subject'))
-                    : '';
-            } catch (\Throwable $error) {
-                $subjects[$key] = '';
+        if (str_starts_with($id, "\0")) {
+            return [];
+        }
+        try {
+            $found = $this->searchFolders('HEADER SUBJECT "' . $conversation['subject'] . '"', 10, 'thread');
+        } catch (\RuntimeException $error) {
+            // The hits found so far still reach the answer model.
+            return [];
+        }
+        $headers += $this->mailHeaders(array_values(array_filter(array_map([self::class, 'hitKey'], $found))));
+        $people = [];
+        foreach (array_keys($conversation['hits']) as $key) {
+            $people = array_merge($people, $headers[$key]['addresses'] ?? []);
+        }
+        $people = array_diff($people, $ownAddresses);
+        $thread = [];
+        foreach ($found as $mail) {
+            $key = self::hitKey($mail);
+            $header = $key === null ? null : ($headers[$key] ?? null);
+            // HEADER SUBJECT matches any subject that contains the text, so compare the whole subject.
+            if ($header === null || mb_strtolower($header['subject'], 'UTF-8') !== $id) {
+                continue;
+            }
+            if ($people !== [] && array_intersect($people, $header['addresses']) === []) {
+                continue;
+            }
+            $thread[] = $mail + ['time' => $header['time']];
+        }
+        $keys = array_merge(array_keys($conversation['hits']), array_filter(array_map([self::class, 'hitKey'], $thread)));
+        if (!self::isThread($keys, $headers, $ownAddresses)) {
+            return [];
+        }
+        usort($thread, static fn (array $left, array $right): int => $right['time'] <=> $left['time']);
+
+        return array_map(static function (array $mail): array {
+            unset($mail['time']);
+
+            return $mail;
+        }, $thread);
+    }
+
+    /**
+     * Whether the mails form a conversation: at least one is a reply or forward, or the user's own mail.
+     *
+     * @param array<int, string>                                                                                                     $keys
+     * @param array<string, array{subject: string, time: int, addresses: array<int, string>, from: array<int, string>, reply: bool}> $headers
+     * @param array<int, string>                                                                                                     $ownAddresses
+     */
+    private static function isThread(array $keys, array $headers, array $ownAddresses): bool
+    {
+        foreach ($keys as $key) {
+            $header = $headers[$key] ?? null;
+            if ($header !== null && ($header['reply'] || array_intersect($header['from'], $ownAddresses) !== [])) {
+                return true;
             }
         }
 
-        return $subjects[$key];
+        return false;
+    }
+
+    /**
+     * Moves up to $count mails not selected yet from the front of $mails into $selected.
+     * A mail that is also a hit keeps the hit's data, which may point to the best matching
+     * part of a long mail.
+     *
+     * @param array<int, array<string, mixed>>    $mails
+     * @param array<string, array<string, mixed>> $selected
+     * @param array<string, array<string, mixed>> $hits     the conversation's hits by key
+     *
+     * @return int how many mails were added
+     */
+    private static function take(array $mails, array &$selected, int $count, int $limit, array $hits): int
+    {
+        $added = 0;
+        foreach ($mails as $mail) {
+            if ($added >= $count || \count($selected) >= $limit) {
+                break;
+            }
+            $key = self::hitKey($mail);
+            if ($key !== null && !isset($selected[$key])) {
+                $selected[$key] = $hits[$key] ?? $mail;
+                ++$added;
+            }
+        }
+
+        return $added;
+    }
+
+    /**
+     * Subject without reply prefixes, date and lower-case addresses of each mail, read with
+     * one IMAP header request per folder. Mails whose headers cannot be read are left out.
+     *
+     * @param array<int, string> $keys folder and UID joined by "\0"
+     *
+     * @return array<string, array{subject: string, time: int, addresses: array<int, string>, from: array<int, string>, reply: bool}>
+     */
+    private function mailHeaders(array $keys): array
+    {
+        $uids = [];
+        foreach ($keys as $key) {
+            [$folder, $uid] = explode("\0", $key, 2);
+            $uids[$folder][] = (int) $uid;
+        }
+        $result = [];
+        foreach ($uids as $folder => $list) {
+            try {
+                $storage = $this->rcmail->storage;
+                $headers = $storage instanceof \rcube_imap
+                    ? $storage->fetch_headers((string) $folder, $list, false)
+                    : array_map(static fn (int $uid) => $storage->get_message_headers($uid, (string) $folder), $list);
+            } catch (\Throwable $error) {
+                continue;
+            }
+            foreach ($headers as $header) {
+                if (!$header instanceof \rcube_message_header || !is_numeric($header->uid)) {
+                    continue;
+                }
+                $time = \is_int($header->timestamp) && $header->timestamp > 0
+                    ? $header->timestamp
+                    : (int) strtotime((string) $header->date);
+                $subject = (string) $header->get('subject');
+                $result[$folder . "\0" . (int) $header->uid] = [
+                    'subject' => self::baseSubject($subject),
+                    'time' => $time,
+                    'addresses' => self::addresses(implode(' ', [$header->from, $header->to, $header->cc])),
+                    'from' => self::addresses((string) $header->from),
+                    'reply' => preg_match('/^\s*(?:re|fwd?|aw|wg|sv|odg|odgovor)\s*(?:\[\d+\])?\s*:/iu', $subject) === 1,
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    /** @return array<int, string> the e-mail addresses in a header value, lower case */
+    private static function addresses(string $value): array
+    {
+        preg_match_all('/[^\s<>"\',;:()]+@[^\s<>"\',;:()]+/u', $value, $matches);
+
+        return array_values(array_unique(array_map('strtolower', $matches[0])));
+    }
+
+    /** @return array<int, string> the signed-in user's addresses, lower case */
+    private function ownAddresses(): array
+    {
+        try {
+            $identities = $this->rcmail->user->list_emails();
+        } catch (\Throwable $error) {
+            return [];
+        }
+
+        return array_values(array_filter(array_map(
+            static fn ($identity): string => \is_array($identity) && \is_string($identity['email'] ?? null) ? strtolower($identity['email']) : '',
+            $identities
+        )));
     }
 
     private static function excluded(string $folder): bool

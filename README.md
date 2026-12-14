@@ -48,7 +48,7 @@ The default limits are 30 MB per email, 20 MB per attachment, and at most 80 sam
 
 ### Answers
 
-Each question sends at most **20** found emails to the answer provider, or **8** when `aiSummaryProvider` is `Ollama`, because Ollama runs models with a 4,096-token context by default. Up to half of these places go to different conversations first, so one long thread cannot fill them all. These limits are fixed in code. Questions such as "list all customers who…" can therefore only cover the emails that fit; with Ollama, expect incomplete lists.
+Each question sends at most **20** found emails to the answer provider, or **8** when `aiSummaryProvider` is `Ollama`, because Ollama runs models with a 4,096-token context by default. Emails are chosen by conversation (same subject; repeated mailings such as newsletters do not count as one). Until half of these places are used, each matching conversation adds its best match and its newest email, so the provider never sees an old email as the latest state. Then the best conversation first adds its other matching emails and up to 5 more of its newest emails (3 with Ollama), so one long thread cannot fill every place. These limits are fixed in code. Questions such as "list all customers who…" can therefore only cover the emails that fit; with Ollama, expect incomplete lists.
 
 The answer provider is asked to return JSON. Ollama always receives `format: json`. The OpenAI provider sends `response_format: {"type": "json_object"}`; if an OpenAI-compatible server rejects that with HTTP 400, the request is retried once without JSON mode. Other errors are not retried, so a server that rejects JSON mode with a different status fails the answer. The Gemini provider has no JSON mode; it relies on the prompt alone.
 
