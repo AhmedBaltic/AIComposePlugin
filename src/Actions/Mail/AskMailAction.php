@@ -20,6 +20,30 @@ final class AskMailAction extends AbstractAction
     /** Ollama runs models with a 4096-token context by default, which fits about 8 mails. */
     private const MAX_SOURCES_OLLAMA = 8;
 
+    /** Seconds to wait for the answer provider, unless aiAskMailConfig['answerTimeout'] says otherwise. */
+    private const ANSWER_TIMEOUT = 60;
+
+    /** Allowed answerTimeout range: below 10 s no model answers; above 300 s web servers often stop the request. */
+    private const ANSWER_TIMEOUT_MIN = 10;
+
+    private const ANSWER_TIMEOUT_MAX = 300;
+
+    /**
+     * Seconds to wait for the answer provider: answerTimeout from aiAskMailConfig, kept between
+     * 10 and 300. A missing or non-integer value gives the default of 60.
+     *
+     * @param array<mixed> $config aiAskMailConfig
+     */
+    public static function answerTimeout(array $config): int
+    {
+        $timeout = $config['answerTimeout'] ?? null;
+        if (!\is_int($timeout)) {
+            return self::ANSWER_TIMEOUT;
+        }
+
+        return max(self::ANSWER_TIMEOUT_MIN, min(self::ANSWER_TIMEOUT_MAX, $timeout));
+    }
+
     /** @phpstan-param mixed $provider the aiSummaryProvider setting */
     public static function sourceLimit($provider): int
     {
@@ -114,6 +138,7 @@ final class AskMailAction extends AbstractAction
             }
             try {
                 [$provider, $providerConfig] = (new SummaryProviderFactory())->create($this->rcmail->config);
+                $providerConfig['timeout'] = self::answerTimeout($config);
                 $answer = (new AnswerService($provider, $providerConfig))->answer($question, $ordered, $names['missing']);
                 $clarification = self::clarification($answer, $ordered, $sources);
                 if ($clarification !== null) {

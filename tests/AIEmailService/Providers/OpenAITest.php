@@ -425,6 +425,26 @@ final class OpenAITest extends TestCase
         (new OpenAI($curlMock))->generateEmail($this->requestData, $this->prompt);
     }
 
+    public function testTimeoutComesFromConfigOrDefaultsTo60(): void
+    {
+        $timeouts = [];
+        $curl = $this->getMockBuilder(Curl::class)->onlyMethods(['setOpts', 'post'])->getMock();
+        $curl->method('setOpts')->willReturnCallback(static function (array $options) use (&$timeouts, $curl): Curl {
+            $timeouts[] = $options[\CURLOPT_TIMEOUT] ?? null;
+
+            return $curl;
+        });
+        $curl->method('post')->willReturn((object) ['choices' => [(object) ['message' => (object) ['content' => '{}']]]]);
+        $config = ['apiKey' => 'key', 'model' => 'gpt-4.1', 'maxTokens' => 900, 'temperature' => 0];
+        $prompt = new EmailPrompt('System', 'Question');
+
+        (new OpenAI($curl))->complete($prompt, $config + ['timeout' => 180]);
+        (new OpenAI($curl))->complete($prompt, $config);
+        (new OpenAI($curl))->complete($prompt, $config + ['timeout' => 0]);
+
+        self::assertSame([180, 60, 60], $timeouts);
+    }
+
     public function testJsonModeIsSentOnlyWhenRequested(): void
     {
         $payloads = [];

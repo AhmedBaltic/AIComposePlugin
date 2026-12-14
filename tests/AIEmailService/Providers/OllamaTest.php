@@ -41,6 +41,25 @@ final class OllamaTest extends TestCase
         self::assertSame('{"source_language":"German"}', $response);
     }
 
+    public function testTimeoutComesFromConfigOrDefaultsTo60(): void
+    {
+        $timeouts = [];
+        $curl = $this->getMockBuilder(Curl::class)->onlyMethods(['setOpts', 'post'])->getMock();
+        $curl->method('setOpts')->willReturnCallback(static function (array $options) use (&$timeouts, $curl): Curl {
+            $timeouts[] = $options[\CURLOPT_TIMEOUT] ?? null;
+
+            return $curl;
+        });
+        $curl->method('post')->willReturn((object) ['message' => (object) ['content' => '{}']]);
+        $prompt = new EmailPrompt('System', 'User');
+
+        (new Ollama($curl))->complete($prompt, ['model' => 'test-model', 'timeout' => 180]);
+        (new Ollama($curl))->complete($prompt, ['model' => 'test-model']);
+        (new Ollama($curl))->complete($prompt, ['model' => 'test-model', 'timeout' => 'slow']);
+
+        self::assertSame([180, 60, 60], $timeouts);
+    }
+
     public function testRejectsMissingModel(): void
     {
         $this->expectException(ProviderException::class);

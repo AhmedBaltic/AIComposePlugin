@@ -195,6 +195,16 @@ function init() {
     answer.textContent = "";
     sources.replaceChildren();
     feedback.textContent = label("ai_ask_working", "Searching your mail…");
+    // A local Ollama model may first have to load: explain a slow answer instead of looking stuck.
+    const slowNote =
+      rcmail.env.aiAskMailSlowStart === true
+        ? setTimeout(() => {
+            feedback.textContent = label(
+              "ai_ask_slow_start",
+              "Still working… The first question after a break can take up to a minute while the local AI model starts."
+            );
+          }, 10000)
+        : null;
     try {
       const data = await request(askAction, {
         question: question.value.trim(),
@@ -241,6 +251,7 @@ function init() {
         "Search is unavailable. Try again later."
       );
     } finally {
+      clearTimeout(slowNote);
       submit.disabled = false;
     }
   });

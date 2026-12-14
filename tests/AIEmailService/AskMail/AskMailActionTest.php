@@ -23,6 +23,16 @@ final class AskMailActionTest extends TestCase
         self::assertSame(20, AskMailAction::sourceLimit(null));
     }
 
+    public function testAnswerTimeoutDefaultsTo60AndStaysBetween10And300(): void
+    {
+        self::assertSame(60, AskMailAction::answerTimeout([]));
+        self::assertSame(120, AskMailAction::answerTimeout(['answerTimeout' => 120]));
+        self::assertSame(10, AskMailAction::answerTimeout(['answerTimeout' => 5]));
+        self::assertSame(300, AskMailAction::answerTimeout(['answerTimeout' => 999]));
+        self::assertSame(60, AskMailAction::answerTimeout(['answerTimeout' => '120']));
+        self::assertSame(60, AskMailAction::answerTimeout(['answerTimeout' => null]));
+    }
+
     public function testNormalAnswerNeedsNoClarification(): void
     {
         self::assertNull(AskMailAction::clarification(self::answer('PostgreSQL', [1], false), self::ordered(), self::verified()));

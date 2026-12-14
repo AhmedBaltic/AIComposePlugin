@@ -192,6 +192,25 @@ final class GeminiTest extends TestCase
         (new Gemini($curl))->complete(new EmailPrompt('System', 'User'), ['apiKey' => 'secret-key', 'model' => 'gemini-3.8-flash']);
     }
 
+    public function testTimeoutComesFromConfigOrDefaultsTo60(): void
+    {
+        $timeouts = [];
+        $curl = $this->getMockBuilder(Curl::class)->onlyMethods(['setOpts', 'post'])->getMock();
+        $curl->method('setOpts')->willReturnCallback(static function (array $options) use (&$timeouts, $curl): Curl {
+            $timeouts[] = $options[\CURLOPT_TIMEOUT] ?? null;
+
+            return $curl;
+        });
+        $curl->method('post')->willReturn(self::textResponse('{}'));
+        $config = ['apiKey' => 'key', 'model' => 'gemini-3.8-flash'];
+        $prompt = new EmailPrompt('System', 'Question');
+
+        (new Gemini($curl))->complete($prompt, $config + ['timeout' => 180]);
+        (new Gemini($curl))->complete($prompt, $config);
+
+        self::assertSame([180, 60], $timeouts);
+    }
+
     public function testJsonOutputUsesJsonMode(): void
     {
         $payloads = [];

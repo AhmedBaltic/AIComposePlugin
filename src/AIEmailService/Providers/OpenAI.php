@@ -23,6 +23,8 @@ final class OpenAI extends AbstractProvider implements CompletionProviderInterfa
     private string $model;
     private int $maxTokens;
     private bool $jsonOutput = false;
+    /** Seconds to wait for the API; Ask Mail sets it from answerTimeout, other features keep 60. */
+    private int $timeout = 60;
     private RequestLogger $requestLogger;
 
     /**
@@ -76,6 +78,8 @@ final class OpenAI extends AbstractProvider implements CompletionProviderInterfa
         $this->model = $model;
         $this->maxTokens = $maxTokens;
         $this->jsonOutput = ($providerConfig['jsonOutput'] ?? false) === true;
+        $timeout = $providerConfig['timeout'] ?? null;
+        $this->timeout = \is_int($timeout) && $timeout > 0 ? $timeout : 60;
 
         $temperature = $providerConfig['temperature'] ?? $this->creativityMap[Settings::getCreativity()];
         if (!\is_int($temperature) && !\is_float($temperature)) {
@@ -139,7 +143,7 @@ final class OpenAI extends AbstractProvider implements CompletionProviderInterfa
         $curl->setHeader('Authorization', 'Bearer ' . $this->apiKey);
 
         $curl->setOpts([
-            \CURLOPT_TIMEOUT => 60,
+            \CURLOPT_TIMEOUT => $this->timeout,
             \CURLOPT_SSL_VERIFYPEER => true,
             \CURLOPT_SSL_VERIFYHOST => 2,
         ]);

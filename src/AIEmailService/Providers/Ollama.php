@@ -30,6 +30,7 @@ final class Ollama implements CompletionProviderInterface
         $model = $config['model'] ?? '';
         $url = $config['url'] ?? 'http://127.0.0.1:11434/api/chat';
         $maxTokens = $config['maxTokens'] ?? 750;
+        $timeout = \is_int($config['timeout'] ?? null) && $config['timeout'] > 0 ? $config['timeout'] : 60;
         if (!\is_string($model) || $model === '' || !\is_string($url) || !\in_array(parse_url($url, \PHP_URL_SCHEME), ['http', 'https'], true)) {
             throw new ProviderException('Invalid Ollama summary configuration');
         }
@@ -53,7 +54,7 @@ final class Ollama implements CompletionProviderInterface
 
         try {
             $this->curl->setHeader('Content-Type', 'application/json');
-            $this->curl->setOpts([\CURLOPT_TIMEOUT => 60]);
+            $this->curl->setOpts([\CURLOPT_TIMEOUT => $timeout]);
             try {
                 $response = $this->curl->post($url, $payload);
             } catch (\Throwable $e) {

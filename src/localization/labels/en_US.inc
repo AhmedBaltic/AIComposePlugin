@@ -239,4 +239,5 @@ $labels['ai_ask_lexical'] = 'Semantic search is unavailable; showing text search
 $labels['ai_ask_untitled'] = 'No subject';
 $labels['ai_ask_answer_unavailable'] = 'Answer generation is unavailable; search results are shown below.';
 $labels['ai_ask_skipped'] = 'Skipped';
+$labels['ai_ask_slow_start'] = 'Still working… The first question after a break can take up to a minute while the local AI model starts.';
 $labels['ai_ask_clarify'] = 'Your question matches several conversations. Please ask again and name the person, company or topic you mean.';

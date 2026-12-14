@@ -236,4 +236,5 @@ $labels['ai_ask_lexical'] = 'Semantička pretraga nije dostupna; prikazani su te
 $labels['ai_ask_untitled'] = 'Bez naslova';
 $labels['ai_ask_answer_unavailable'] = 'Generisanje odgovora nije dostupno; rezultati pretrage su prikazani ispod.';
 $labels['ai_ask_skipped'] = 'Preskočeno';
+$labels['ai_ask_slow_start'] = 'Još radim… Prvo pitanje nakon pauze može trajati do minute dok se lokalni AI model pokreće.';
 $labels['ai_ask_clarify'] = 'Tvoje pitanje odgovara više razgovora. Postavi pitanje ponovo i navedi osobu, firmu ili temu na koju misliš.';

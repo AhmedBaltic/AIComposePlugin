@@ -257,6 +257,8 @@ class MailTask extends AbstractTask
         } elseif ($this->summaryEnabled() || $this->translationEnabled() || $this->askMailEnabled()) {
             $this->loadTranslations();
             $rcmail->output->set_env('aiAskMailEnabled', $this->askMailEnabled());
+            // A local Ollama model may first have to load, so the browser can explain a slow first answer.
+            $rcmail->output->set_env('aiAskMailSlowStart', $rcmail->config->get('aiSummaryProvider', 'OpenAI') === 'Ollama');
             $rcmail->output->set_env('aiSummaryViews', $this->summaryViews());
             $defaults = $rcmail->user->get_prefs()['aicDefaults'] ?? [];
             $rcmail->output->set_env('aiSummaryMessageMode', SummaryDisplayPreferences::choice(

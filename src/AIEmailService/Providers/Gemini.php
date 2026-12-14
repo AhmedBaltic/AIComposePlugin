@@ -51,6 +51,7 @@ final class Gemini extends AbstractProvider implements CompletionProviderInterfa
         $apiKey = $config['apiKey'] ?? null;
         $model = $config['model'] ?? null;
         $maxTokens = $config['maxTokens'] ?? Settings::getDefaultMaxTokens();
+        $timeout = \is_int($config['timeout'] ?? null) && $config['timeout'] > 0 ? $config['timeout'] : 60;
         if (!\is_string($apiKey) || trim($apiKey) === ''
             || !\is_string($model) || !preg_match('/^gemini-[a-zA-Z0-9][a-zA-Z0-9._-]*$/D', $model)
             || !\is_int($maxTokens) || $maxTokens < 1) {
@@ -96,7 +97,7 @@ final class Gemini extends AbstractProvider implements CompletionProviderInterfa
             $this->curl->setHeader('Content-Type', 'application/json');
             $this->curl->setHeader('x-goog-api-key', $apiKey);
             $this->curl->setOpts([
-                \CURLOPT_TIMEOUT => 60,
+                \CURLOPT_TIMEOUT => $timeout,
                 \CURLOPT_SSL_VERIFYPEER => true,
                 \CURLOPT_SSL_VERIFYHOST => 2,
             ]);
