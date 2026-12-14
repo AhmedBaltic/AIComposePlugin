@@ -24,7 +24,7 @@ final class RoundcubeFtsSearchTest extends TestCase
     public function testNamesComeBeforeLongerWords(): void
     {
         self::assertSame(
-            ['Lindqvist', 'Bakery', 'charging', 'much', 'How', 'are'],
+            ['Lindqvist', 'Bakery', 'charging', 'much'],
             RoundcubeFtsSearch::terms('How much are we charging Lindqvist Bakery?')
         );
         self::assertSame('TEXT "Lindqvist" TEXT "Bakery"', RoundcubeFtsSearch::criteria('How much are we charging Lindqvist Bakery?'));
@@ -42,12 +42,130 @@ final class RoundcubeFtsSearchTest extends TestCase
 
     public function testSearchRetriesWithOneWordWhenBothWordsFindNothing(): void
     {
-        $storage = new FtsSearchStorage(['INBOX' => ['TEXT "Lindqvist"' => [6, 7]]]);
+        $storage = new FtsSearchStorage(['INBOX' => ['TEXT "Lindqvist"' => [6, 7], 'TEXT "Bakery"' => [8, 9, 10]]]);
 
         $hits = $this->search($storage)->search('How much are we charging Lindqvist Bakery?');
 
-        self::assertSame(['TEXT "Lindqvist" TEXT "Bakery"', 'TEXT "Lindqvist"'], array_values(array_unique($storage->searches)));
+        // Four word counts in INBOX and Sent come first; Trash is never searched.
+        self::assertSame(
+            ['TEXT "Lindqvist" TEXT "Bakery"', 'TEXT "Lindqvist" TEXT "Bakery"', 'TEXT "Lindqvist"', 'TEXT "Lindqvist"'],
+            \array_slice($storage->searches, 8)
+        );
         self::assertSame([7, 6], array_column($hits, 'uid_l'));
+    }
+
+    public function testSearchUsesTheTwoRarestWords(): void
+    {
+        $storage = new FtsSearchStorage([
+            'INBOX' => [
+                'TEXT "chairs"' => [1, 2, 3, 4, 5],
+                'TEXT "total"' => [1, 2, 3, 4, 5, 6, 7],
+                'TEXT "hotel"' => [3, 4],
+                'TEXT "hotel" TEXT "chairs"' => [3, 4],
+            ],
+            'Sent' => ['TEXT "total"' => [1, 2], 'TEXT "hotel"' => [9]],
+        ]);
+
+        $hits = $this->search($storage)->search("What's the total for the hotel chairs?");
+
+        self::assertSame(['TEXT "hotel" TEXT "chairs"'], array_values(array_unique(\array_slice($storage->searches, 6))));
+        self::assertSame([4, 3], array_column($hits, 'uid_l'));
+    }
+
+    public function testWordsFoundInNoMailAreLeftOut(): void
+    {
+        $storage = new FtsSearchStorage(['INBOX' => ['TEXT "Agreements"' => [2, 5]]]);
+
+        $hits = $this->search($storage)->search('Agreements with Kestrel?');
+
+        self::assertSame(['TEXT "Agreements"'], array_values(array_unique(\array_slice($storage->searches, 4))));
+        self::assertSame([5, 2], array_column($hits, 'uid_l'));
+    }
+
+    public function testWordsKeepTheirOrderWhenCountingFails(): void
+    {
+        $storage = new FtsSearchStorage([
+            'INBOX' => ['TEXT "Lindqvist"' => null, 'TEXT "Lindqvist" TEXT "Bakery"' => [4]],
+            'Sent' => ['TEXT "Lindqvist"' => null],
+        ]);
+
+        $hits = $this->search($storage)->search('How much are we charging Lindqvist Bakery?');
+
+        self::assertSame('TEXT "Lindqvist" TEXT "Bakery"', $storage->searches[2]);
+        self::assertSame([4], array_column($hits, 'uid_l'));
+    }
+
+    public function testNamesComeFirstEvenWhenOtherWordsAreRarer(): void
+    {
+        $storage = new FtsSearchStorage(['INBOX' => [
+            'TEXT "Keller"' => [1, 2, 3, 4],
+            'TEXT "agree"' => [3],
+            'TEXT "proposal"' => [1, 2, 3, 4, 5],
+        ]]);
+
+        $this->search($storage)->search('Did Keller agree to our proposal?');
+
+        self::assertSame('TEXT "Keller" TEXT "agree"', $storage->searches[6]);
+    }
+
+    public function testWordsInMoreThanAQuarterOfAllMailsAreLeftOut(): void
+    {
+        $storage = new FtsSearchStorage(
+            ['INBOX' => ['TEXT "off"' => range(1, 100), 'TEXT "holiday"' => [7, 8]], 'Sent' => ['TEXT "off"' => [1]]],
+            [],
+            ['INBOX', 'Sent', 'Trash'],
+            ['INBOX' => 250, 'Sent' => 50]
+        );
+
+        $hits = $this->search($storage)->search('When am I off for the holiday?');
+
+        // 101 of 300 mails contain "off": only "holiday" is searched.
+        self::assertSame(['TEXT "holiday"'], array_values(array_unique(\array_slice($storage->searches, 4))));
+        self::assertSame([8, 7], array_column($hits, 'uid_l'));
+    }
+
+    public function testNoWordIsTooCommonInASmallMailbox(): void
+    {
+        $storage = new FtsSearchStorage(
+            ['INBOX' => ['TEXT "off"' => [1, 2, 3], 'TEXT "holiday"' => [2, 3, 4, 5], 'TEXT "off" TEXT "holiday"' => [2, 3]]],
+            [],
+            ['INBOX'],
+            ['INBOX' => 5]
+        );
+
+        $hits = $this->search($storage)->search('When am I off for the holiday?');
+
+        self::assertSame('TEXT "off" TEXT "holiday"', $storage->searches[2]);
+        self::assertSame([3, 2], array_column($hits, 'uid_l'));
+    }
+
+    public function testNoKeywordSearchWhenEveryWordIsTooCommonOrMissing(): void
+    {
+        $storage = new FtsSearchStorage(
+            ['INBOX' => ['TEXT "off"' => range(1, 150)]],
+            [],
+            ['INBOX'],
+            ['INBOX' => 200]
+        );
+
+        $hits = $this->search($storage)->search('When am I off over Christmas?');
+
+        // Only the three word counts: the vector search answers alone.
+        self::assertCount(3, $storage->searches);
+        self::assertSame([], $hits);
+    }
+
+    public function testFoldersThatCannotBeCountedKeepWordsWithoutMatches(): void
+    {
+        // Sent cannot be counted, so "Bakery" may still be there: it is searched last instead of being left out.
+        $storage = new FtsSearchStorage([
+            'INBOX' => ['TEXT "charging"' => [1, 2, 3], 'TEXT "much"' => [1, 2, 3, 4], 'TEXT "Lindqvist"' => [7]],
+            'Sent' => ['TEXT "Lindqvist"' => null],
+        ]);
+
+        $this->search($storage)->search('How much are we charging Lindqvist Bakery?');
+
+        self::assertSame('TEXT "Lindqvist" TEXT "charging"', $storage->searches[5]);
     }
 
     public function testSearchFailsWhenMailFoldersAreUnavailable(): void
@@ -167,7 +285,7 @@ final class FtsSearchStorage
     /** @var array<int, string> */
     public array $searches = [];
 
-    /** @var array<string, array<string, array<int, int>>> UIDs per folder and search command */
+    /** @var array<string, array<string, null|array<int, int>>> UIDs per folder and search command; null fails */
     private array $results;
 
     /** @var array<string, string> Subject per "folder/uid" */
@@ -176,16 +294,26 @@ final class FtsSearchStorage
     /** @var array<int, string> */
     private array $folders;
 
+    /** @var array<string, int> Mails per folder */
+    private array $sizes;
+
     /**
-     * @param array<string, array<string, array<int, int>>> $results
-     * @param array<string, string>                         $subjects
-     * @param array<int, string>                            $folders
+     * @param array<string, array<string, null|array<int, int>>> $results
+     * @param array<string, string>                              $subjects
+     * @param array<int, string>                                 $folders
+     * @param array<string, int>                                 $sizes    mails per folder; 0 when not given
      */
-    public function __construct(array $results, array $subjects = [], array $folders = ['INBOX', 'Sent', 'Trash'])
+    public function __construct(array $results, array $subjects = [], array $folders = ['INBOX', 'Sent', 'Trash'], array $sizes = [])
     {
         $this->results = $results;
         $this->subjects = $subjects;
         $this->folders = $folders;
+        $this->sizes = $sizes;
+    }
+
+    public function count(string $folder, string $mode): int
+    {
+        return $this->sizes[$folder] ?? 0;
     }
 
     /** @return array<int, string> */
@@ -198,7 +326,7 @@ final class FtsSearchStorage
     {
         $this->searches[] = $command;
 
-        return new FtsSearchResult($this->results[$folder][$command] ?? []);
+        return new FtsSearchResult(\array_key_exists($command, $this->results[$folder] ?? []) ? $this->results[$folder][$command] : []);
     }
 
     /** @return array<string, int> */
@@ -222,34 +350,34 @@ final class FtsSearchStorage
 
 final class FtsSearchResult
 {
-    /** @var array<int, int> */
-    private array $uids;
+    /** @var null|array<int, int> null for a failed search */
+    private ?array $uids;
 
-    /** @param array<int, int> $uids */
-    public function __construct(array $uids)
+    /** @param null|array<int, int> $uids */
+    public function __construct(?array $uids)
     {
         $this->uids = $uids;
     }
 
     public function is_error(): bool
     {
-        return false;
+        return $this->uids === null;
     }
 
     public function is_empty(): bool
     {
-        return $this->uids === [];
+        return $this->uids === null || $this->uids === [];
     }
 
     public function count(): int
     {
-        return \count($this->uids);
+        return \count($this->uids ?? []);
     }
 
     /** @return array<int, int> */
     public function get(): array
     {
-        return $this->uids;
+        return $this->uids ?? [];
     }
 }
 
