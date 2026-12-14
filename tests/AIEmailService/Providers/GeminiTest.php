@@ -191,4 +191,84 @@ final class GeminiTest extends TestCase
         $this->expectExceptionMessage('Gemini API request failed');
         (new Gemini($curl))->complete(new EmailPrompt('System', 'User'), ['apiKey' => 'secret-key', 'model' => 'gemini-3.8-flash']);
     }
+
+    public function testJsonOutputUsesJsonMode(): void
+    {
+        $payloads = [];
+        $curl = $this->getMockBuilder(Curl::class)->onlyMethods(['post'])->getMock();
+        $curl->method('post')->willReturnCallback(static function (string $url, array $payload) use (&$payloads): object {
+            $payloads[] = $payload;
+
+            return self::textResponse('{"answer":"","citations":[]}');
+        });
+        $config = ['apiKey' => 'key', 'model' => 'gemini-3.8-flash'];
+        $prompt = new EmailPrompt('Return only JSON.', 'Question');
+
+        (new Gemini($curl))->complete($prompt, $config + ['jsonOutput' => true]);
+        (new Gemini($curl))->complete($prompt, $config);
+
+        self::assertSame('application/json', $payloads[0]['generationConfig']['responseMimeType']);
+        self::assertArrayNotHasKey('responseMimeType', $payloads[1]['generationConfig']);
+    }
+
+    public function testRejectedJsonModeIsRetriedOnceWithoutIt(): void
+    {
+        $payloads = [];
+        $curl = $this->getMockBuilder(Curl::class)->onlyMethods(['post'])->getMock();
+        $curl->expects(self::exactly(2))->method('post')->willReturnCallback(static function (string $url, array $payload) use (&$payloads, $curl): object {
+            $payloads[] = $payload;
+            $rejected = \count($payloads) === 1;
+            $curl->error = $rejected;
+            $curl->httpStatusCode = $rejected ? 400 : 200;
+
+            return self::textResponse('{"answer":"Yes","citations":[1]}');
+        });
+
+        $result = (new Gemini($curl))->complete(
+            new EmailPrompt('Return only JSON.', 'Question'),
+            ['apiKey' => 'key', 'model' => 'gemini-2.0-flash', 'temperature' => 0, 'jsonOutput' => true]
+        );
+
+        self::assertSame('{"answer":"Yes","citations":[1]}', $result);
+        self::assertArrayHasKey('responseMimeType', $payloads[0]['generationConfig']);
+        self::assertArrayNotHasKey('responseMimeType', $payloads[1]['generationConfig']);
+    }
+
+    /**
+     * @dataProvider provideOtherErrorsAndRequestsWithoutJsonModeAreNotRetriedCases
+     */
+    public function testOtherErrorsAndRequestsWithoutJsonModeAreNotRetried(int $status, bool $jsonOutput): void
+    {
+        $curl = $this->getMockBuilder(Curl::class)->onlyMethods(['post'])->getMock();
+        $curl->error = true;
+        $curl->httpStatusCode = $status;
+        $curl->expects(self::once())->method('post')->willReturn((object) []);
+
+        $this->expectException(ProviderException::class);
+
+        (new Gemini($curl))->complete(
+            new EmailPrompt('Return only JSON.', 'Question'),
+            ['apiKey' => 'key', 'model' => 'gemini-3.8-flash', 'jsonOutput' => $jsonOutput]
+        );
+    }
+
+    /** @return iterable<string, array{int, bool}> */
+    public static function provideOtherErrorsAndRequestsWithoutJsonModeAreNotRetriedCases(): iterable
+    {
+        yield 'wrong key' => [403, true];
+
+        yield 'rate limit' => [429, true];
+
+        yield 'server error' => [500, true];
+
+        yield 'no JSON mode requested' => [400, false];
+    }
+
+    private static function textResponse(string $text): object
+    {
+        return (object) ['candidates' => [(object) [
+            'content' => (object) ['parts' => [(object) ['text' => $text]]],
+            'finishReason' => 'STOP',
+        ]]];
+    }
 }

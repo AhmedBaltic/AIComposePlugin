@@ -71,6 +71,10 @@ final class Gemini extends AbstractProvider implements CompletionProviderInterfa
             }
             $generationConfig['temperature'] = (float) $temperature;
         }
+        if (($config['jsonOutput'] ?? false) === true) {
+            // Ask Mail parses the answer as JSON; JSON mode stops the model from answering in plain text.
+            $generationConfig['responseMimeType'] = 'application/json';
+        }
 
         $payload = [
             'systemInstruction' => ['parts' => [['text' => $prompt->getSystemInstruction()]]],
@@ -97,10 +101,13 @@ final class Gemini extends AbstractProvider implements CompletionProviderInterfa
                 \CURLOPT_SSL_VERIFYHOST => 2,
             ]);
 
-            try {
-                $response = $this->curl->post(self::API_ROOT . $model . ':generateContent', $payload);
-            } catch (\Throwable $e) {
-                throw new ProviderException('Gemini request failed');
+            $response = $this->post($model, $payload);
+            if ($this->curl->error && $this->curl->httpStatusCode === 400
+                && isset($payload['generationConfig']['responseMimeType'])) {
+                // A model without JSON mode rejects it with HTTP 400: ask once more without it;
+                // the caller still parses the JSON from the text.
+                unset($payload['generationConfig']['responseMimeType']);
+                $response = $this->post($model, $payload);
             }
 
             if ($this->curl->error) {
@@ -141,6 +148,22 @@ final class Gemini extends AbstractProvider implements CompletionProviderInterfa
             throw $e;
         } finally {
             $this->logResult($trace, \is_object($response) ? $response : null, $failure);
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     *
+     * @throws ProviderException
+     *
+     * @return mixed the decoded response
+     */
+    private function post(string $model, array $payload)
+    {
+        try {
+            return $this->curl->post(self::API_ROOT . $model . ':generateContent', $payload);
+        } catch (\Throwable $e) {
+            throw new ProviderException('Gemini request failed');
         }
     }
 
