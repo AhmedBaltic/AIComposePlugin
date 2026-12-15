@@ -234,6 +234,7 @@ $labels['ai_ask_working'] = 'Pretražujem tvoju poštu…';
 $labels['ai_ask_no_answer'] = 'Još nema pouzdanog odgovora. Pokušaj drugo pitanje ili sačekaj indeksiranje.';
 $labels['ai_ask_lexical'] = 'Semantička pretraga nije dostupna; prikazani su tekstualni rezultati.';
 $labels['ai_ask_untitled'] = 'Bez naslova';
+$labels['ai_ask_sources'] = 'Izvori';
 $labels['ai_ask_answer_unavailable'] = 'Generisanje odgovora nije dostupno; rezultati pretrage su prikazani ispod.';
 $labels['ai_ask_skipped'] = 'Preskočeno';
 $labels['ai_ask_slow_start'] = 'Još radim… Prvo pitanje nakon pauze može trajati do minute dok se lokalni AI model pokreće.';

@@ -1,5 +1,18 @@
+/* Elastic makes every toolbar <li> as tall as the header; center the button in it. */
+#layout-content > .header .menu.toolbar > li.aic-ask-mail-item {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: top;
+  padding: 0 0.3rem;
+}
+
+/* Narrow screens: the toolbar becomes a popup list. */
+.popover .menu.toolbar > li.aic-ask-mail-item {
+  padding: 0.3rem 0.5rem;
+}
+
 .aic-ask-mail-trigger {
-  border: 1px solid var(--border-color, #c6d0d5);
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   border-radius: 0.4rem;
   color: inherit;
   background: transparent;
@@ -100,13 +113,35 @@ html.dark-mode .aic-ask-dialog {
   line-height: 1.5;
 }
 
+.aic-ask-sources-section[hidden] {
+  display: none;
+}
+
+/* Main divider between the answer and the sources: thicker and darker than the
+   dividers between single sources. Colors follow the text color (light and dark mode). */
+.aic-ask-sources-title {
+  margin: 1.25rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 2px solid color-mix(in srgb, currentColor 40%, transparent);
+  font-size: 0.85rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.8;
+}
+
 .aic-ask-sources {
+  margin: 0;
   padding-left: 1.6rem;
 }
 
 .aic-ask-source {
   padding: 0.75rem 0;
-  border-top: 1px solid #a0aeb444;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.aic-ask-source:first-child {
+  border-top: 0;
 }
 
 .aic-ask-source small {

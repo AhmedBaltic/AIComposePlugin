@@ -37,7 +37,10 @@ function init() {
   trigger.id = "aic-ask-mail-button";
   trigger.type = "button";
   trigger.setAttribute("aria-haspopup", "dialog");
-  const placement = toolbar.tagName === "UL" ? createElement("li") : toolbar;
+  const placement =
+    toolbar.tagName === "UL"
+      ? createElement("li", "aic-ask-mail-item")
+      : toolbar;
   placement.append(trigger);
   if (placement !== toolbar) toolbar.append(placement);
 
@@ -85,7 +88,17 @@ function init() {
   feedback.setAttribute("role", "status");
   feedback.setAttribute("aria-live", "polite");
   const answer = createElement("div", "aic-ask-answer");
+  const sourcesSection = createElement("section", "aic-ask-sources-section");
+  sourcesSection.hidden = true;
+  const sourcesTitle = createElement(
+    "h3",
+    "aic-ask-sources-title",
+    label("ai_ask_sources", "Sources")
+  );
+  sourcesTitle.id = "aic-ask-sources-title";
+  sourcesSection.setAttribute("aria-labelledby", sourcesTitle.id);
   const sources = createElement("ol", "aic-ask-sources");
+  sourcesSection.append(sourcesTitle, sources);
   dialog.append(
     heading,
     description,
@@ -93,7 +106,7 @@ function init() {
     progress,
     feedback,
     answer,
-    sources
+    sourcesSection
   );
   backdrop.append(dialog);
   document.body.append(backdrop);
@@ -132,6 +145,7 @@ function init() {
 
   function renderSources(items, used) {
     sources.replaceChildren();
+    sourcesSection.hidden = true;
     if (!Array.isArray(items)) return;
     items.forEach((item) => {
       if (!item || !/^\d+(?:\.\d+)*$/.test(String(item.uid || ""))) return;
@@ -141,7 +155,13 @@ function init() {
         "",
         `[${item.number}] ${item.subject || label("ai_ask_untitled", "No subject")}`
       );
-      link.href = rcmail.url("show", { _uid: item.uid, _mbox: item.mailbox });
+      // Full URL in a new tab, so the Ask Mail dialog and its answer stay open.
+      link.href = new URL(
+        rcmail.url("mail/show", { _uid: item.uid, _mbox: item.mailbox }),
+        window.location.href
+      ).href;
+      link.target = "_blank";
+      link.rel = "noopener";
       const meta = createElement(
         "small",
         "",
@@ -154,6 +174,7 @@ function init() {
       }
       sources.append(row);
     });
+    sourcesSection.hidden = sources.children.length === 0;
   }
 
   let timer;
@@ -194,6 +215,7 @@ function init() {
     submit.disabled = true;
     answer.textContent = "";
     sources.replaceChildren();
+    sourcesSection.hidden = true;
     feedback.textContent = label("ai_ask_working", "Searching your mail…");
     // A local Ollama model may first have to load: explain a slow answer instead of looking stuck.
     const slowNote =
