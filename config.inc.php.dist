@@ -101,7 +101,7 @@ $config['aiAskMailConfig'] = [
     'tikaUrl' => '',
     'maxMessageBytes' => 31457280, // Match AIC_MAX_MESSAGE_BYTES in the worker.
     'maxAttachmentBytes' => 20971520, // Match AIC_MAX_ATTACHMENT_BYTES in the worker.
-    // Seconds to wait for the answer provider (10 to 300). Raise it for slow local models.
+    // Seconds to wait for the answer provider (10 to 150). Raise it for slow local models.
     // Only Ask Mail answers use it; summaries and AI writing keep 60 seconds.
     'answerTimeout' => 60,
     // 'solrUser' => '',

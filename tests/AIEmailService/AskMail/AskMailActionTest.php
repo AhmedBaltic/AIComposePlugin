@@ -23,12 +23,13 @@ final class AskMailActionTest extends TestCase
         self::assertSame(20, AskMailAction::sourceLimit(null));
     }
 
-    public function testAnswerTimeoutDefaultsTo60AndStaysBetween10And300(): void
+    public function testAnswerTimeoutDefaultsTo60AndStaysBetween10And150(): void
     {
         self::assertSame(60, AskMailAction::answerTimeout([]));
         self::assertSame(120, AskMailAction::answerTimeout(['answerTimeout' => 120]));
         self::assertSame(10, AskMailAction::answerTimeout(['answerTimeout' => 5]));
-        self::assertSame(300, AskMailAction::answerTimeout(['answerTimeout' => 999]));
+        self::assertSame(150, AskMailAction::answerTimeout(['answerTimeout' => 999]));
+        self::assertSame(150, AskMailAction::answerTimeout(['answerTimeout' => 300]));
         self::assertSame(60, AskMailAction::answerTimeout(['answerTimeout' => '120']));
         self::assertSame(60, AskMailAction::answerTimeout(['answerTimeout' => null]));
     }

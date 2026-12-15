@@ -23,14 +23,17 @@ final class AskMailAction extends AbstractAction
     /** Seconds to wait for the answer provider, unless aiAskMailConfig['answerTimeout'] says otherwise. */
     private const ANSWER_TIMEOUT = 60;
 
-    /** Allowed answerTimeout range: below 10 s no model answers; above 300 s web servers often stop the request. */
+    /**
+     * Allowed answerTimeout range: below 10 s no model answers. Roundcube's browser requests stop
+     * after 180 s, and that time also covers the mail search, so the answer gets at most 150 s.
+     */
     private const ANSWER_TIMEOUT_MIN = 10;
 
-    private const ANSWER_TIMEOUT_MAX = 300;
+    private const ANSWER_TIMEOUT_MAX = 150;
 
     /**
      * Seconds to wait for the answer provider: answerTimeout from aiAskMailConfig, kept between
-     * 10 and 300. A missing or non-integer value gives the default of 60.
+     * 10 and 150. A missing or non-integer value gives the default of 60.
      *
      * @param array<mixed> $config aiAskMailConfig
      */
