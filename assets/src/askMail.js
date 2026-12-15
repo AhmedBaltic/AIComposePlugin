@@ -195,9 +195,21 @@ function init() {
     clearInterval(timer);
     trigger.focus();
   }
+  // Each question gets a number; a reply for an older number is ignored.
+  let currentRequest = 0;
+  function clearResult() {
+    currentRequest += 1;
+    answer.textContent = "";
+    sources.replaceChildren();
+    sourcesSection.hidden = true;
+    feedback.textContent = "";
+    submit.disabled = false;
+  }
   trigger.addEventListener("click", () => {
     backdrop.hidden = false;
     question.focus();
+    // The last question stays visible but selected: typing starts a new one.
+    question.select();
     loadProgress();
     clearInterval(timer);
     timer = setInterval(loadProgress, 30000);
@@ -209,18 +221,23 @@ function init() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !backdrop.hidden) hide();
   });
+  // An empty field (deleted text or the field's own "×") clears the old answer.
+  question.addEventListener("input", () => {
+    if (!question.value.trim()) clearResult();
+  });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!question.value.trim()) return;
+    clearResult();
+    const requestId = currentRequest;
+    const isCurrent = () => requestId === currentRequest;
     submit.disabled = true;
-    answer.textContent = "";
-    sources.replaceChildren();
-    sourcesSection.hidden = true;
     feedback.textContent = label("ai_ask_working", "Searching your mail…");
     // A local Ollama model may first have to load: explain a slow answer instead of looking stuck.
     const slowNote =
       rcmail.env.aiAskMailSlowStart === true
         ? setTimeout(() => {
+            if (!isCurrent()) return;
             feedback.textContent = label(
               "ai_ask_slow_start",
               "Still working… The first question after a break can take up to a minute while the local AI model starts."
@@ -231,6 +248,7 @@ function init() {
       const data = await request(askAction, {
         question: question.value.trim(),
       });
+      if (!isCurrent()) return;
       if (data?.status === "clarify") {
         renderProgress(data.progress);
         renderSources(data.sources, []);
@@ -268,13 +286,14 @@ function init() {
         throw new Error("Ask Mail failed");
       }
     } catch (_) {
+      if (!isCurrent()) return;
       feedback.textContent = label(
         "ai_ask_unavailable",
         "Search is unavailable. Try again later."
       );
     } finally {
       clearTimeout(slowNote);
-      submit.disabled = false;
+      if (isCurrent()) submit.disabled = false;
     }
   });
 }
