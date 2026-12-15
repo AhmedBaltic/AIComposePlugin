@@ -49,10 +49,9 @@ final class RoundcubeFtsSearch
      * Matching mails (hits) are evidence and come before thread mails that matched nothing:
      * 1. each conversation in turn adds its best hit and its newest mail, until half of the slots
      *    are used, so the model never takes an old mail for the latest state of a thread;
-     * 2. those conversations add their other hits, at most half of the slots each;
-     * 3. every further conversation adds its best hit;
-     * 4. the conversations from step 1 add up to threadCap() of their newest other mails;
-     * 5. slots left go to the remaining hits, then the remaining thread mails.
+     * 2. the conversations from step 1, best first, each add their other hits (at most half of the
+     *    slots) and then up to threadCap() of their newest mails that matched nothing;
+     * 3. every further conversation adds its best hit, and slots left go to the remaining hits.
      * A mail found by subject joins a conversation only with exactly the same subject and, when the
      * hits name other people, at least one shared address besides the user's own, so generic
      * subjects such as "Invoice" do not merge unrelated mails. The result has at most $limit mails.
