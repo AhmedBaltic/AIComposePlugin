@@ -31,6 +31,9 @@ final class AskMailAction extends AbstractAction
 
     private const ANSWER_TIMEOUT_MAX = 150;
 
+    /** Longest question accepted; the browser field has the same maxLength. */
+    private const MAX_QUESTION_LENGTH = 1000;
+
     /**
      * Seconds to wait for the answer provider: answerTimeout from aiAskMailConfig, kept between
      * 10 and 150. A missing or non-integer value gives the default of 60.
@@ -45,6 +48,25 @@ final class AskMailAction extends AbstractAction
         }
 
         return max(self::ANSWER_TIMEOUT_MIN, min(self::ANSWER_TIMEOUT_MAX, $timeout));
+    }
+
+    /**
+     * Why a question cannot be asked, as a reason code the browser turns into a message;
+     * null when the question is fine. Expects the trimmed question.
+     */
+    public static function questionError(string $question): ?string
+    {
+        if ($question === '') {
+            return 'question_empty';
+        }
+        if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $question)) {
+            return 'question_invalid';
+        }
+        if (\strlen($question) > self::MAX_QUESTION_LENGTH) {
+            return 'question_too_long';
+        }
+
+        return null;
     }
 
     /** @phpstan-param mixed $provider the aiSummaryProvider setting */
@@ -82,17 +104,25 @@ final class AskMailAction extends AbstractAction
     {
         header('Content-Type: application/json; charset=UTF-8');
         try {
+            // Expected problems get a reason code, so the browser can say what is wrong.
             if ($this->rcmail->config->get('aiAskMailEnabled', false) !== true
                 || ($this->rcmail->user->get_prefs()['aicDefaults']['pluginVisibility'] ?? 'show') !== 'show') {
-                throw new \RuntimeException('Ask Mail is disabled');
+                echo json_encode(['status' => 'error', 'reason' => 'disabled']);
+
+                return;
             }
             $question = trim(Request::postString('question') ?? '');
-            if ($question === '' || \strlen($question) > 1000 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $question)) {
-                throw new \InvalidArgumentException('Invalid question');
+            $problem = self::questionError($question);
+            if ($problem !== null) {
+                echo json_encode(['status' => 'error', 'reason' => $problem]);
+
+                return;
             }
             $config = $this->rcmail->config->get('aiAskMailConfig', []);
-            if (!\is_array($config)) {
-                throw new \RuntimeException('Invalid Ask Mail configuration');
+            if (!\is_array($config) || !SearchGateway::isConfigured($config)) {
+                echo json_encode(['status' => 'error', 'reason' => 'not_configured']);
+
+                return;
             }
             $search = new SearchGateway($config);
             $owner = (int) $this->rcmail->user->ID;

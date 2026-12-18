@@ -8,9 +8,38 @@ function label(key, fallback) {
   return value === `aicomposeplugin.${key}` ? fallback : value;
 }
 
+// Messages for the reason codes AskMailAction returns with status "error".
+const errorMessages = {
+  disabled: [
+    "ai_ask_disabled",
+    "Ask your mail is turned off. Reload the page; if it stays off, contact your administrator.",
+  ],
+  not_configured: [
+    "ai_ask_not_configured",
+    "Ask your mail is not set up correctly. Please contact your administrator.",
+  ],
+  question_empty: ["ai_ask_question_empty", "Please type a question."],
+  question_invalid: [
+    "ai_ask_question_invalid",
+    "The question contains characters that cannot be used. Please type it again.",
+  ],
+  question_too_long: [
+    "ai_ask_question_too_long",
+    "The question is too long. Please use at most 1000 characters.",
+  ],
+  search_unavailable: [
+    "ai_ask_search_unavailable",
+    "Mail search is not working right now, so no mail could be checked. Try again later.",
+  ],
+};
+
 function request(action, data) {
   return new Promise((resolve, reject) => {
-    rcmail.http_post(action, data).done(resolve).fail(reject);
+    rcmail
+      .http_post(action, data)
+      .done(resolve)
+      // Keep jQuery's status, so a timeout can be told apart from other failures.
+      .fail((_xhr, status) => reject({ status }));
   });
 }
 
@@ -277,20 +306,24 @@ function init() {
                     "Semantic search is unavailable; showing text search results."
                   )
                 : "";
-      } else if (data?.reason === "search_unavailable") {
-        feedback.textContent = label(
-          "ai_ask_search_unavailable",
-          "Mail search is not working right now, so no mail could be checked. Try again later."
-        );
+      } else if (Object.hasOwn(errorMessages, data?.reason)) {
+        feedback.textContent = label(...errorMessages[data.reason]);
       } else {
         throw new Error("Ask Mail failed");
       }
-    } catch (_) {
+    } catch (error) {
       if (!isCurrent()) return;
-      feedback.textContent = label(
-        "ai_ask_unavailable",
-        "Search is unavailable. Try again later."
-      );
+      // Roundcube stops browser requests after 180 seconds.
+      feedback.textContent =
+        error?.status === "timeout"
+          ? label(
+              "ai_ask_timeout",
+              "This took too long. Try a more specific question, for example with a name, company or date."
+            )
+          : label(
+              "ai_ask_unavailable",
+              "Search is unavailable. Try again later."
+            );
     } finally {
       clearTimeout(slowNote);
       if (isCurrent()) submit.disabled = false;

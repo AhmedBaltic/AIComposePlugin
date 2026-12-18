@@ -34,6 +34,28 @@ final class AskMailActionTest extends TestCase
         self::assertSame(60, AskMailAction::answerTimeout(['answerTimeout' => null]));
     }
 
+    public function testQuestionErrorGivesAReasonCodeForEachProblem(): void
+    {
+        self::assertSame('question_empty', AskMailAction::questionError(''));
+        self::assertSame('question_invalid', AskMailAction::questionError("Budget\x00 2027"));
+        self::assertSame('question_too_long', AskMailAction::questionError(str_repeat('a', 1001)));
+        self::assertNull(AskMailAction::questionError(str_repeat('a', 1000)));
+        self::assertNull(AskMailAction::questionError("What is the budget?\nAnd the deadline?"));
+    }
+
+    public function testEveryErrorMessageHasAnEnglishAndBosnianLabel(): void
+    {
+        $keys = ['ai_ask_timeout', 'ai_ask_disabled', 'ai_ask_not_configured', 'ai_ask_question_empty',
+            'ai_ask_question_invalid', 'ai_ask_question_too_long', 'ai_ask_search_unavailable', 'ai_ask_unavailable'];
+        foreach (['en_US', 'bs_BA'] as $language) {
+            $labels = [];
+            require __DIR__ . '/../../../src/localization/labels/' . $language . '.inc';
+            foreach ($keys as $key) {
+                self::assertNotSame('', $labels[$key] ?? '', $language . ' ' . $key);
+            }
+        }
+    }
+
     public function testNormalAnswerNeedsNoClarification(): void
     {
         self::assertNull(AskMailAction::clarification(self::answer('PostgreSQL', [1], false), self::ordered(), self::verified()));
