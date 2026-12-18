@@ -163,6 +163,14 @@ final class RoundcubeFtsSearch
         return array_column(self::termDetails($question), 'term');
     }
 
+    /** @return array<int, string> the e-mail addresses in a header value, lower case */
+    public static function addresses(string $value): array
+    {
+        preg_match_all('/[^\s<>"\',;:()]+@[^\s<>"\',;:()]+/u', $value, $matches);
+
+        return array_values(array_unique(array_map('strtolower', $matches[0])));
+    }
+
     /**
      * The words of terms() with whether each one is a name.
      *
@@ -550,14 +558,6 @@ final class RoundcubeFtsSearch
         }
 
         return $result;
-    }
-
-    /** @return array<int, string> the e-mail addresses in a header value, lower case */
-    private static function addresses(string $value): array
-    {
-        preg_match_all('/[^\s<>"\',;:()]+@[^\s<>"\',;:()]+/u', $value, $matches);
-
-        return array_values(array_unique(array_map('strtolower', $matches[0])));
     }
 
     /** @return array<int, string> the signed-in user's addresses, lower case */

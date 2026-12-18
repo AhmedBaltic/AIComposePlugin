@@ -6,6 +6,9 @@ namespace HercegDoo\AIComposePlugin\AIEmailService\AskMail;
 
 final class SourceResolver
 {
+    /** Subject shown for a mail without one. */
+    public const NO_SUBJECT = '(no subject)';
+
     private \rcmail $rcmail;
     private string $tikaUrl;
     private int $maxMessageBytes;
@@ -102,15 +105,21 @@ final class SourceResolver
                     continue;
                 }
                 $perMessage[$identity] = ($perMessage[$identity] ?? 0) + 1;
+                $from = trim((string) $message->get_header('from'));
                 $sources[] = [
                     'number' => \count($sources) + 1,
-                    'subject' => trim($message->subject) ?: '(no subject)',
-                    'from' => trim((string) $message->get_header('from')),
+                    'subject' => trim($message->subject) ?: self::NO_SUBJECT,
+                    'from' => $from,
                     'date' => (string) $message->get_header('date'),
                     'mailbox' => $folder,
                     'uid' => (string) $uid,
                     'filename' => $filename,
                     'excerpt' => $excerpt,
+                    // Sender and recipients, so that only mails between the same people form a
+                    // conversation. Server-only: not in the prompt, and AnswerService::forBrowser() removes it.
+                    'participants' => RoundcubeFtsSearch::addresses(implode(' ', [
+                        $from, (string) $message->get_header('to'), (string) $message->get_header('cc'),
+                    ])),
                 ];
             } catch (\Throwable $error) {
                 // A deleted message or unreadable part cannot support an answer.

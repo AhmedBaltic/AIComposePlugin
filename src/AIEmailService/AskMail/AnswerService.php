@@ -20,6 +20,9 @@ final class AnswerService
         'unanswered' => 'Newest email in this conversation, written by you; no reply from the other side among these emails.',
     ];
 
+    /** Source keys only the server needs; they are never sent to the browser. */
+    private const PROMPT_ONLY = ['byUser' => true, 'status' => true, 'conversation' => true, 'participants' => true];
+
     private CompletionProviderInterface $provider;
 
     /** @var array<string, mixed> */
@@ -193,8 +196,8 @@ final class AnswerService
         foreach ($sources as $source) {
             if (\in_array($source['number'] ?? null, $citations, true)) {
                 $numbers[$source['number']] = \count($kept) + 1;
-                // Prompt-only markers from markConversations() are not sent to the browser.
-                $kept[] = ['number' => \count($kept) + 1] + array_diff_key($source, ['byUser' => true, 'status' => true, 'conversation' => true]);
+                // Server-only keys are not sent to the browser.
+                $kept[] = ['number' => \count($kept) + 1] + array_diff_key($source, self::PROMPT_ONLY);
             }
         }
         $renumbered = [];
@@ -205,6 +208,19 @@ final class AnswerService
         }
 
         return ['sources' => $kept, 'citations' => $renumbered];
+    }
+
+    /**
+     * Sources as the browser gets them: without the keys only the server needs, such as
+     * the participants' addresses and the conversation markers.
+     *
+     * @param array<int, array<string, mixed>> $sources
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function forBrowser(array $sources): array
+    {
+        return array_map(static fn (array $source): array => array_diff_key($source, self::PROMPT_ONLY), $sources);
     }
 
     /**
@@ -246,6 +262,7 @@ final class AnswerService
      * Marks which mails the user wrote and where each conversation stands, so the model does
      * not have to work it out: the newest mail of each conversation says who wrote it and that
      * the other side has not replied among the sources. Expects chronological sources.
+     * Conversations are found by conversationId().
      *
      * @param array<int, array<string, mixed>> $sources
      * @param array<int, string>               $ownAddresses
@@ -255,13 +272,14 @@ final class AnswerService
     public static function markConversations(array $sources, array $ownAddresses, string $sentFolder): array
     {
         $own = array_map(static fn (string $address): string => mb_strtolower(trim($address), 'UTF-8'), $ownAddresses);
+        $conversations = [];
         $newest = [];
         foreach ($sources as $index => $source) {
             $from = \is_string($source['from'] ?? null) ? $source['from'] : '';
             $address = preg_match('/<([^>]+)>/', $from, $match) === 1 ? $match[1] : $from;
             $sources[$index]['byUser'] = ($sentFolder !== '' && ($source['mailbox'] ?? null) === $sentFolder)
                 || \in_array(mb_strtolower(trim($address), 'UTF-8'), $own, true);
-            $conversation = mb_strtolower(RoundcubeFtsSearch::baseSubject(\is_string($source['subject'] ?? null) ? $source['subject'] : ''), 'UTF-8');
+            $conversation = self::conversationId($source, $index, $own, $conversations);
             $sources[$index]['conversation'] = $conversation;
             $newest[$conversation] = $index;
         }
@@ -271,6 +289,40 @@ final class AnswerService
         }
 
         return $sources;
+    }
+
+    /**
+     * The conversation a source belongs to, as an id that is unique within one question:
+     * - a mail without a subject is a conversation of its own;
+     * - mails with the same subject (without Re:/Fwd:) share a conversation only when they
+     *   share a participant besides the user, so a generic subject such as "Invoice" does
+     *   not join mails with different people;
+     * - a mail whose other participants are unknown joins by subject alone.
+     *
+     * @param array<string, mixed>                                              $source
+     * @param array<int, string>                                                $own           the user's addresses, lower case
+     * @param array<string, array{subject: string, people: array<int, string>}> $conversations found so far, updated here
+     */
+    private static function conversationId(array $source, int $index, array $own, array &$conversations): string
+    {
+        $subject = mb_strtolower(RoundcubeFtsSearch::baseSubject(\is_string($source['subject'] ?? null) ? $source['subject'] : ''), 'UTF-8');
+        if ($subject === '' || $subject === SourceResolver::NO_SUBJECT) {
+            return "\0" . $index;
+        }
+        $participants = \is_array($source['participants'] ?? null) ? array_filter($source['participants'], 'is_string') : [];
+        $people = array_values(array_diff($participants, $own));
+        foreach ($conversations as $id => $conversation) {
+            if ($conversation['subject'] === $subject
+                && ($people === [] || $conversation['people'] === [] || array_intersect($people, $conversation['people']) !== [])) {
+                $conversations[$id]['people'] = array_values(array_unique(array_merge($conversation['people'], $people)));
+
+                return (string) $id;
+            }
+        }
+        $id = $subject . "\0" . \count($conversations);
+        $conversations[$id] = ['subject' => $subject, 'people' => $people];
+
+        return $id;
     }
 
     /** @param array<string, mixed> $source */

@@ -408,6 +408,70 @@ final class AnswerServiceTest extends TestCase
         );
     }
 
+    public function testMailsWithoutSubjectAreEachTheirOwnConversation(): void
+    {
+        $sources = AnswerService::markConversations([
+            ['number' => 1, 'uid' => '1', 'mailbox' => 'INBOX', 'subject' => '(no subject)', 'from' => 'petra@example.com', 'participants' => ['petra@example.com']],
+            ['number' => 2, 'uid' => '2', 'mailbox' => 'INBOX', 'subject' => '(no subject)', 'from' => 'petra@example.com', 'participants' => ['petra@example.com']],
+            ['number' => 3, 'uid' => '3', 'mailbox' => 'INBOX', 'subject' => 'Re: ', 'from' => 'henrik@example.com'],
+        ], [], '');
+
+        // Before, all three were one "(no subject)" conversation: the first two were "later".
+        self::assertSame(['latest', 'latest', 'latest'], array_column($sources, 'status'));
+        self::assertSame(['1', '2', '3'], array_column(AnswerService::clarifyOptions($sources, [1, 2, 3]), 'uid'));
+    }
+
+    public function testSameSubjectWithOtherPeopleIsAnotherConversation(): void
+    {
+        $sources = AnswerService::markConversations([
+            ['subject' => 'Invoice', 'from' => 'Petra <petra@example.com>', 'mailbox' => 'INBOX', 'participants' => ['petra@example.com', 'alice@example.com']],
+            ['subject' => 'Invoice', 'from' => 'Henrik <henrik@example.com>', 'mailbox' => 'INBOX', 'participants' => ['henrik@example.com', 'alice@example.com']],
+        ], ['alice@example.com'], 'Sent');
+
+        // The user's own address is in both mails but does not make them one conversation.
+        self::assertSame(['latest', 'latest'], array_column($sources, 'status'));
+        self::assertNotSame($sources[0]['conversation'], $sources[1]['conversation']);
+    }
+
+    public function testSameSubjectWithASharedParticipantIsOneConversation(): void
+    {
+        $sources = AnswerService::markConversations([
+            ['subject' => 'Invoice', 'from' => 'Petra <petra@example.com>', 'mailbox' => 'INBOX', 'participants' => ['petra@example.com', 'alice@example.com']],
+            ['subject' => 'Re: Invoice', 'from' => 'Alice <alice@example.com>', 'mailbox' => 'Sent', 'participants' => ['alice@example.com', 'petra@example.com', 'henrik@example.com']],
+            ['subject' => 'RE: Invoice', 'from' => 'Henrik <henrik@example.com>', 'mailbox' => 'INBOX', 'participants' => ['henrik@example.com', 'alice@example.com']],
+        ], ['alice@example.com'], 'Sent');
+
+        // Henrik shares no address with Petra's mail, but joined through the reply copied to him.
+        self::assertSame(['later', 'later', 'latest'], array_column($sources, 'status'));
+    }
+
+    public function testParticipantsAreNotSentToTheModel(): void
+    {
+        $provider = self::provider('{"answer":"","citations":[]}');
+        $sources = AnswerService::markConversations([[
+            'number' => 1, 'subject' => 'Offer', 'from' => 'Petra <petra@example.com>', 'date' => '', 'mailbox' => 'INBOX',
+            'filename' => '', 'excerpt' => 'The offer is 900 EUR.', 'participants' => ['petra@example.com', 'henrik@example.com'],
+        ]], [], 'Sent');
+
+        (new AnswerService($provider, []))->answer('What is the offer?', $sources);
+
+        // Only the From line reaches the model; To and Cc addresses stay on the server.
+        self::assertNotNull($provider->prompt);
+        self::assertStringNotContainsString('henrik@example.com', $provider->prompt->getUserInstruction());
+        self::assertStringContainsString('petra@example.com', $provider->prompt->getUserInstruction());
+    }
+
+    public function testForBrowserDropsParticipantsAndPromptMarkers(): void
+    {
+        $sources = AnswerService::markConversations([
+            ['number' => 1, 'subject' => 'Offer', 'from' => 'Petra <petra@example.com>', 'mailbox' => 'INBOX', 'participants' => ['petra@example.com']],
+        ], [], 'Sent');
+        $expected = [['number' => 1, 'subject' => 'Offer', 'from' => 'Petra <petra@example.com>', 'mailbox' => 'INBOX']];
+
+        self::assertSame($expected, AnswerService::forBrowser($sources));
+        self::assertSame($expected, AnswerService::citedSources($sources, [1])['sources']);
+    }
+
     public function testMarkConversationsRecognisesOwnAddressInAnyFolder(): void
     {
         $sources = AnswerService::markConversations([

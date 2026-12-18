@@ -176,6 +176,8 @@ final class AskMailAction extends AbstractAction
 
                 return;
             }
+            // The fallback lists show these; server-only keys such as participants are removed.
+            $browserSources = AnswerService::forBrowser($sources);
             $ownAddresses = array_values(array_filter(
                 array_column($this->rcmail->user->list_emails(), 'email'),
                 static fn ($email): bool => \is_string($email) && $email !== ''
@@ -197,7 +199,7 @@ final class AskMailAction extends AbstractAction
                 [$provider, $providerConfig] = (new SummaryProviderFactory())->create($this->rcmail->config);
                 $providerConfig['timeout'] = self::answerTimeout($config);
                 $answer = (new AnswerService($provider, $providerConfig))->answer($question, $ordered, $names['missing']);
-                $clarification = self::clarification($answer, $ordered, $sources);
+                $clarification = self::clarification($answer, $ordered, $browserSources);
                 if ($clarification !== null) {
                     echo json_encode($clarification + ['progress' => $progress, 'mode' => $matches['mode']]);
 
@@ -205,7 +207,7 @@ final class AskMailAction extends AbstractAction
                 }
                 if ($answer['unverified']) {
                     // The model answered but cited no supplied mail: show the verified mails without the answer.
-                    echo json_encode(['status' => 'sources', 'sources' => $sources, 'progress' => $progress, 'mode' => $matches['mode']]);
+                    echo json_encode(['status' => 'sources', 'sources' => $browserSources, 'progress' => $progress, 'mode' => $matches['mode']]);
 
                     return;
                 }
@@ -225,7 +227,7 @@ final class AskMailAction extends AbstractAction
                 ]);
             } catch (\Throwable $error) {
                 error_log('AIComposePlugin Ask Mail answer failed: reason=' . self::failureReason($error));
-                echo json_encode(['status' => 'sources', 'sources' => $sources, 'progress' => $progress, 'mode' => $matches['mode']]);
+                echo json_encode(['status' => 'sources', 'sources' => $browserSources, 'progress' => $progress, 'mode' => $matches['mode']]);
             }
         } catch (\Throwable $error) {
             error_log('AIComposePlugin Ask Mail failed: reason=' . self::failureReason($error));

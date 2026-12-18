@@ -39,7 +39,29 @@ final class SourceResolverTest extends TestCase
             'uid' => '42',
             'filename' => '',
             'excerpt' => 'Live body text from IMAP.',
+            'participants' => ['mira@example.com'],
         ]], $sources);
+    }
+
+    public function testParticipantsAreSenderAndRecipientsInLowerCase(): void
+    {
+        $storage = new SourceResolverStorage(['INBOX' => 7]);
+        $resolver = $this->resolver($storage, fn (): \rcube_message => $this->message('Offer', 'Offer text.', [
+            'to' => 'Alice <Alice@Example.com>, petra@example.com',
+            'cc' => '"Henrik, Sales" <henrik@example.com>',
+        ]));
+
+        $sources = $resolver->resolve([$this->hit()]);
+
+        self::assertSame(['mira@example.com', 'alice@example.com', 'petra@example.com', 'henrik@example.com'], $sources[0]['participants']);
+    }
+
+    public function testMailWithoutSubjectGetsTheNoSubjectPlaceholder(): void
+    {
+        $storage = new SourceResolverStorage(['INBOX' => 7]);
+        $resolver = $this->resolver($storage, fn (): \rcube_message => $this->message('  ', 'Text.'));
+
+        self::assertSame(SourceResolver::NO_SUBJECT, $resolver->resolve([$this->hit()])[0]['subject']);
     }
 
     public function testOfficeAttachmentIsSkippedWhenTikaUrlIsEmpty(): void
@@ -429,7 +451,8 @@ final class SourceResolverTest extends TestCase
         ];
     }
 
-    private function message(string $subject, string $body): \rcube_message
+    /** @param array<string, string> $headers header values besides From and Date */
+    private function message(string $subject, string $body, array $headers = []): \rcube_message
     {
         $message = $this->getMockBuilder(\rcube_message::class)
             ->disableOriginalConstructor()
@@ -440,8 +463,8 @@ final class SourceResolverTest extends TestCase
         $message->subject = $subject;
         $message->mime_parts = ['1' => (object) ['mimetype' => 'text/plain']];
         $message->method('get_part_body')->willReturn($body);
-        $message->method('get_header')->willReturnCallback(static function (string $name): string {
-            return $name === 'from' ? 'Mira Lindqvist <mira@example.com>' : 'Mon, 1 Dec 2026 10:00:00 +0000';
+        $message->method('get_header')->willReturnCallback(static function (string $name) use ($headers): string {
+            return $headers[$name] ?? ($name === 'from' ? 'Mira Lindqvist <mira@example.com>' : 'Mon, 1 Dec 2026 10:00:00 +0000');
         });
 
         return $message;
