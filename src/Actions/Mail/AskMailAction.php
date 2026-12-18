@@ -62,7 +62,11 @@ final class AskMailAction extends AbstractAction
         if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $question)) {
             return 'question_invalid';
         }
-        if (\strlen($question) > self::MAX_QUESTION_LENGTH) {
+        if (!mb_check_encoding($question, 'UTF-8')) {
+            return 'question_invalid';
+        }
+        // Characters, not bytes, like the browser's maxLength: "č" is one character but two bytes.
+        if (mb_strlen($question, 'UTF-8') > self::MAX_QUESTION_LENGTH) {
             return 'question_too_long';
         }
 

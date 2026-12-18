@@ -43,6 +43,14 @@ final class AskMailActionTest extends TestCase
         self::assertNull(AskMailAction::questionError("What is the budget?\nAnd the deadline?"));
     }
 
+    public function testQuestionLengthCountsCharactersNotBytes(): void
+    {
+        // 1000 characters but 2000 bytes: the browser field allows it, so the server must too.
+        self::assertNull(AskMailAction::questionError(str_repeat('č', 1000)));
+        self::assertSame('question_too_long', AskMailAction::questionError(str_repeat('č', 1001)));
+        self::assertSame('question_invalid', AskMailAction::questionError("Budget \xC3\x28"));
+    }
+
     public function testEveryErrorMessageHasAnEnglishAndBosnianLabel(): void
     {
         $keys = ['ai_ask_timeout', 'ai_ask_disabled', 'ai_ask_not_configured', 'ai_ask_question_empty',
