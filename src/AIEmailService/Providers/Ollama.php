@@ -32,10 +32,10 @@ final class Ollama implements CompletionProviderInterface
         $maxTokens = $config['maxTokens'] ?? 750;
         $timeout = \is_int($config['timeout'] ?? null) && $config['timeout'] > 0 ? $config['timeout'] : 60;
         if (!\is_string($model) || $model === '' || !\is_string($url) || !\in_array(parse_url($url, \PHP_URL_SCHEME), ['http', 'https'], true)) {
-            throw new ProviderException('Invalid Ollama summary configuration');
+            throw new ProviderException('Invalid Ollama summary configuration', 'invalid_config');
         }
         if (!\is_int($maxTokens) || $maxTokens < 1) {
-            throw new ProviderException('Invalid Ollama output limit');
+            throw new ProviderException('Invalid Ollama output limit', 'invalid_config');
         }
 
         $payload = [
@@ -58,11 +58,11 @@ final class Ollama implements CompletionProviderInterface
             try {
                 $response = $this->curl->post($url, $payload);
             } catch (\Throwable $e) {
-                throw new ProviderException('Ollama request failed');
+                throw new ProviderException('Ollama request failed', ProviderException::reasonFromCurl($this->curl));
             }
 
             if ($this->curl->error) {
-                throw new ProviderException('Ollama request failed');
+                throw new ProviderException('Ollama request failed', ProviderException::reasonFromCurl($this->curl));
             }
 
             $content = \is_object($response) && isset($response->message) && \is_object($response->message)

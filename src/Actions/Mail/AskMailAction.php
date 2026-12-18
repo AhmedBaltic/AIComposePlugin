@@ -6,9 +6,11 @@ namespace HercegDoo\AIComposePlugin\Actions\Mail;
 
 use HercegDoo\AIComposePlugin\Actions\AbstractAction;
 use HercegDoo\AIComposePlugin\AIEmailService\AskMail\AnswerService;
+use HercegDoo\AIComposePlugin\AIEmailService\AskMail\InvalidAnswerException;
 use HercegDoo\AIComposePlugin\AIEmailService\AskMail\RoundcubeFtsSearch;
 use HercegDoo\AIComposePlugin\AIEmailService\AskMail\SearchGateway;
 use HercegDoo\AIComposePlugin\AIEmailService\AskMail\SourceResolver;
+use HercegDoo\AIComposePlugin\AIEmailService\Exceptions\ProviderException;
 use HercegDoo\AIComposePlugin\AIEmailService\Request;
 use HercegDoo\AIComposePlugin\AIEmailService\Summary\SummaryProviderFactory;
 
@@ -73,6 +75,22 @@ final class AskMailAction extends AbstractAction
         return null;
     }
 
+    /**
+     * A short reason code for the log, such as timeout, http_429, bad_json or missing_key.
+     * It never contains the question, mail data, or a provider's message.
+     */
+    public static function failureReason(\Throwable $error): string
+    {
+        if ($error instanceof ProviderException) {
+            return $error->getReason();
+        }
+        if ($error instanceof InvalidAnswerException) {
+            return 'bad_json';
+        }
+
+        return 'internal_error';
+    }
+
     /** @phpstan-param mixed $provider the aiSummaryProvider setting */
     public static function sourceLimit($provider): int
     {
@@ -132,8 +150,10 @@ final class AskMailAction extends AbstractAction
             $owner = (int) $this->rcmail->user->ID;
             $fullText = new RoundcubeFtsSearch($this->rcmail);
             $matches = $search->search($owner, $question, static fn (): array => $fullText->search($question));
+            if ($matches['failed'] !== []) {
+                error_log('AIComposePlugin Ask Mail search failed: reason=' . implode(',', $matches['failed']));
+            }
             if ($matches['mode'] === 'unavailable') {
-                error_log('AIComposePlugin Ask Mail search unavailable: keyword and vector search both failed');
                 echo json_encode(['status' => 'error', 'reason' => 'search_unavailable']);
 
                 return;
@@ -204,11 +224,11 @@ final class AskMailAction extends AbstractAction
                     'mode' => $matches['mode'],
                 ]);
             } catch (\Throwable $error) {
-                error_log('AIComposePlugin Ask Mail answer failed: ' . \get_class($error));
+                error_log('AIComposePlugin Ask Mail answer failed: reason=' . self::failureReason($error));
                 echo json_encode(['status' => 'sources', 'sources' => $sources, 'progress' => $progress, 'mode' => $matches['mode']]);
             }
         } catch (\Throwable $error) {
-            error_log('AIComposePlugin Ask Mail failed: ' . \get_class($error));
+            error_log('AIComposePlugin Ask Mail failed: reason=' . self::failureReason($error));
             echo json_encode(['status' => 'error']);
         }
     }

@@ -69,9 +69,12 @@ final class OpenAI extends AbstractProvider implements CompletionProviderInterfa
         $apiUrl = $providerConfig['apiUrl'] ?? self::DEFAULT_API_URL;
         $model = $providerConfig['model'] ?? null;
         $maxTokens = $providerConfig['maxTokens'] ?? Settings::getDefaultMaxTokens();
-        if (!\is_string($apiKey) || $apiKey === '' || !\is_string($apiUrl) || $apiUrl === ''
-            || !\is_string($model) || $model === '' || !\is_int($maxTokens) || $maxTokens < 1) {
-            throw new ProviderException('Invalid OpenAI configuration');
+        if (!\is_string($apiKey) || $apiKey === '') {
+            throw new ProviderException('Invalid OpenAI configuration', 'missing_key');
+        }
+        if (!\is_string($apiUrl) || $apiUrl === '' || !\is_string($model) || $model === ''
+            || !\is_int($maxTokens) || $maxTokens < 1) {
+            throw new ProviderException('Invalid OpenAI configuration', 'invalid_config');
         }
         $this->apiKey = $apiKey;
         $this->apiUrl = $apiUrl;
@@ -83,7 +86,7 @@ final class OpenAI extends AbstractProvider implements CompletionProviderInterfa
 
         $temperature = $providerConfig['temperature'] ?? $this->creativityMap[Settings::getCreativity()];
         if (!\is_int($temperature) && !\is_float($temperature)) {
-            throw new ProviderException('Invalid OpenAI temperature');
+            throw new ProviderException('Invalid OpenAI temperature', 'invalid_config');
         }
         $this->creativity = (float) $temperature;
         $payload = $this->buildPayload($prompt);
@@ -151,11 +154,11 @@ final class OpenAI extends AbstractProvider implements CompletionProviderInterfa
         try {
             $respond = $curl->post($this->apiUrl, $payload);
         } catch (\Throwable $e) {
-            throw new ProviderException('APIThrowable: ' . $e->getMessage());
+            throw new ProviderException('APIThrowable: ' . $e->getMessage(), ProviderException::reasonFromCurl($curl));
         }
 
         if ($curl->error) {
-            throw new ProviderException('APICurl: ' . $curl->errorMessage);
+            throw new ProviderException('APICurl: ' . $curl->errorMessage, ProviderException::reasonFromCurl($curl));
         }
 
         return (object) $respond;

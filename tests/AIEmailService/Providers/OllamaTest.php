@@ -18,6 +18,22 @@ use PHPUnit\Framework\TestCase;
  */
 final class OllamaTest extends TestCase
 {
+    public function testTimeoutIsReportedAsTimeoutReason(): void
+    {
+        $curl = $this->createMock(Curl::class);
+        $curl->error = true;
+        $curl->curlError = true;
+        $curl->curlErrorCode = \CURLE_OPERATION_TIMEDOUT;
+        $curl->method('post')->willReturn(null);
+
+        try {
+            (new Ollama($curl))->complete(new EmailPrompt('System', 'User'), ['model' => 'qwen2.5:3b']);
+            self::fail('Expected provider error');
+        } catch (ProviderException $e) {
+            self::assertSame('timeout', $e->getReason());
+        }
+    }
+
     public function testSendsSharedPromptToLocalChatApi(): void
     {
         $curl = $this->createMock(Curl::class);

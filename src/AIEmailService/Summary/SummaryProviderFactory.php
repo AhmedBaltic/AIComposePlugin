@@ -27,7 +27,7 @@ final class SummaryProviderFactory
         if ($name === 'Ollama') {
             $config = $settings->get('aiSummaryOllamaConfig', []);
             if (!\is_array($config)) {
-                throw new ProviderException('Invalid Ollama summary configuration');
+                throw new ProviderException('Invalid Ollama summary configuration', 'invalid_config');
             }
 
             return [new Ollama(null, $requestLogger), $config];
@@ -37,13 +37,13 @@ final class SummaryProviderFactory
             $base = $settings->get('aiProviderOpenAIConfig', []);
             $overrides = $settings->get('aiSummaryOpenAIConfig', []);
             if (!\is_array($base) || !\is_array($overrides)) {
-                throw new ProviderException('Invalid OpenAI summary configuration');
+                throw new ProviderException('Invalid OpenAI summary configuration', 'invalid_config');
             }
             $config = array_merge($base, $overrides);
             $config['maxTokens'] = $config['maxTokens'] ?? 1200;
             $config['temperature'] = 0;
             if (empty($config['apiKey']) || empty($config['model'])) {
-                throw new ProviderException('Missing OpenAI summary credentials or model');
+                throw new ProviderException('Missing OpenAI summary credentials or model', empty($config['apiKey']) ? 'missing_key' : 'invalid_config');
             }
 
             return [new OpenAI(null, $requestLogger), $config];
@@ -53,18 +53,18 @@ final class SummaryProviderFactory
             $base = $settings->get('aiProviderGeminiConfig', []);
             $overrides = $settings->get('aiSummaryGeminiConfig', []);
             if (!\is_array($base) || !\is_array($overrides)) {
-                throw new ProviderException('Invalid Gemini summary configuration');
+                throw new ProviderException('Invalid Gemini summary configuration', 'invalid_config');
             }
             $config = array_merge($base, $overrides);
             $config['maxTokens'] = $config['maxTokens'] ?? 1200;
             $config['temperature'] = 0;
             if (empty($config['apiKey']) || empty($config['model'])) {
-                throw new ProviderException('Missing Gemini summary credentials or model');
+                throw new ProviderException('Missing Gemini summary credentials or model', empty($config['apiKey']) ? 'missing_key' : 'invalid_config');
             }
 
             return [new Gemini(null, $requestLogger), $config];
         }
 
-        throw new ProviderException('Unsupported summary provider');
+        throw new ProviderException('Unsupported summary provider', 'invalid_config');
     }
 }

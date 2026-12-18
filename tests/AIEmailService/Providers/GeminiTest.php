@@ -30,6 +30,28 @@ final class GeminiTest extends TestCase
         Settings::setCreativity('medium');
     }
 
+    public function testFailureReasonNamesMissingKeyAndTimeout(): void
+    {
+        try {
+            (new Gemini($this->createMock(Curl::class)))->complete(new EmailPrompt('System', 'User'), ['model' => 'gemini-3.8-flash']);
+            self::fail('Expected provider error');
+        } catch (ProviderException $e) {
+            self::assertSame('missing_key', $e->getReason());
+        }
+
+        $curl = $this->createMock(Curl::class);
+        $curl->error = true;
+        $curl->curlError = true;
+        $curl->curlErrorCode = \CURLE_OPERATION_TIMEDOUT;
+        $curl->method('post')->willReturn(null);
+        try {
+            (new Gemini($curl))->complete(new EmailPrompt('System', 'User'), ['apiKey' => 'key', 'model' => 'gemini-3.8-flash']);
+            self::fail('Expected provider error');
+        } catch (ProviderException $e) {
+            self::assertSame('timeout', $e->getReason());
+        }
+    }
+
     public function testComposeMapsSharedPromptAndReturnsGeneratedText(): void
     {
         Settings::setProviderConfig(['apiKey' => 'secret-key', 'model' => 'gemini-3.8-flash']);

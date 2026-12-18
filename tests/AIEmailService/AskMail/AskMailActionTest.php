@@ -6,6 +6,8 @@ namespace HercegDoo\AIComposePlugin\Tests\AIEmailService\AskMail;
 
 use HercegDoo\AIComposePlugin\Actions\Mail\AskMailAction;
 use HercegDoo\AIComposePlugin\AIEmailService\AskMail\AnswerService;
+use HercegDoo\AIComposePlugin\AIEmailService\AskMail\InvalidAnswerException;
+use HercegDoo\AIComposePlugin\AIEmailService\Exceptions\ProviderException;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -62,6 +64,15 @@ final class AskMailActionTest extends TestCase
                 self::assertNotSame('', $labels[$key] ?? '', $language . ' ' . $key);
             }
         }
+    }
+
+    public function testFailureReasonIsAShortCodeWithoutMessageText(): void
+    {
+        self::assertSame('bad_json', AskMailAction::failureReason(new InvalidAnswerException('Invalid Ask Mail answer')));
+        self::assertSame('timeout', AskMailAction::failureReason(new ProviderException('Ollama request failed', 'timeout')));
+        self::assertSame('http_429', AskMailAction::failureReason(new ProviderException('APICurl: Too Many Requests', 'http_429')));
+        self::assertSame('missing_key', AskMailAction::failureReason(new ProviderException('Invalid OpenAI configuration', 'missing_key')));
+        self::assertSame('internal_error', AskMailAction::failureReason(new \RuntimeException('Question about alice@example.com')));
     }
 
     public function testNormalAnswerNeedsNoClarification(): void

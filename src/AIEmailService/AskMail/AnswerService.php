@@ -104,7 +104,7 @@ final class AnswerService
         $data = $start !== false && $end !== false ? json_decode(substr($raw, $start, $end - $start + 1), false) : null;
         $rawAnswer = $data instanceof \stdClass ? ($data->answer ?? null) : null;
         if (!$data instanceof \stdClass || !\is_string($rawAnswer)) {
-            throw new \RuntimeException('Invalid Ask Mail answer');
+            throw new InvalidAnswerException('Invalid Ask Mail answer');
         }
         $answer = trim((string) preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags($rawAnswer), \ENT_QUOTES | \ENT_HTML5, 'UTF-8')));
         $answer = mb_substr($answer, 0, 3000, 'UTF-8');

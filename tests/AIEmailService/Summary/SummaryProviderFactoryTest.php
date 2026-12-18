@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace HercegDoo\AIComposePlugin\Tests\AIEmailService\Summary;
 
+use HercegDoo\AIComposePlugin\AIEmailService\Exceptions\ProviderException;
 use HercegDoo\AIComposePlugin\AIEmailService\Providers\Gemini;
 use HercegDoo\AIComposePlugin\AIEmailService\Summary\SummaryProviderFactory;
 use PHPUnit\Framework\TestCase;
@@ -15,6 +16,25 @@ use PHPUnit\Framework\TestCase;
  */
 final class SummaryProviderFactoryTest extends TestCase
 {
+    public function testMissingApiKeyIsReportedAsMissingKey(): void
+    {
+        $settings = $this->getMockBuilder(\rcube_config::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['get'])
+            ->getMock()
+        ;
+        $settings->method('get')->willReturnCallback(static function (string $name, $default = null) {
+            return ['aiSummaryProvider' => 'OpenAI', 'aiSummaryOpenAIConfig' => ['model' => 'gpt-4.1']][$name] ?? $default;
+        });
+
+        try {
+            (new SummaryProviderFactory())->create($settings);
+            self::fail('Expected provider error');
+        } catch (ProviderException $e) {
+            self::assertSame('missing_key', $e->getReason());
+        }
+    }
+
     public function testGeminiSummaryInheritsComposeCredentialsAndAppliesOverrides(): void
     {
         $values = [

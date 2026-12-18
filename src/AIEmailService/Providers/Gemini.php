@@ -52,23 +52,25 @@ final class Gemini extends AbstractProvider implements CompletionProviderInterfa
         $model = $config['model'] ?? null;
         $maxTokens = $config['maxTokens'] ?? Settings::getDefaultMaxTokens();
         $timeout = \is_int($config['timeout'] ?? null) && $config['timeout'] > 0 ? $config['timeout'] : 60;
-        if (!\is_string($apiKey) || trim($apiKey) === ''
-            || !\is_string($model) || !preg_match('/^gemini-[a-zA-Z0-9][a-zA-Z0-9._-]*$/D', $model)
+        if (!\is_string($apiKey) || trim($apiKey) === '') {
+            throw new ProviderException('Invalid Gemini configuration', 'missing_key');
+        }
+        if (!\is_string($model) || !preg_match('/^gemini-[a-zA-Z0-9][a-zA-Z0-9._-]*$/D', $model)
             || !\is_int($maxTokens) || $maxTokens < 1) {
-            throw new ProviderException('Invalid Gemini configuration');
+            throw new ProviderException('Invalid Gemini configuration', 'invalid_config');
         }
 
         $generationConfig = ['maxOutputTokens' => $maxTokens];
         $thinkingLevel = $config['thinkingLevel'] ?? 'low';
         if (!\in_array($thinkingLevel, ['low', 'medium', 'high'], true)) {
-            throw new ProviderException('Invalid Gemini thinking level');
+            throw new ProviderException('Invalid Gemini thinking level', 'invalid_config');
         }
         if (preg_match('/^gemini-3(?:[.-]|$)/', $model)) {
             $generationConfig['thinkingConfig'] = ['thinkingLevel' => $thinkingLevel];
         } else {
             $temperature = $config['temperature'] ?? self::CREATIVITY_TEMPERATURE[Settings::getCreativity()];
             if ((!\is_int($temperature) && !\is_float($temperature)) || $temperature < 0 || $temperature > 2) {
-                throw new ProviderException('Invalid Gemini temperature');
+                throw new ProviderException('Invalid Gemini temperature', 'invalid_config');
             }
             $generationConfig['temperature'] = (float) $temperature;
         }
@@ -112,7 +114,7 @@ final class Gemini extends AbstractProvider implements CompletionProviderInterfa
             }
 
             if ($this->curl->error) {
-                throw new ProviderException('Gemini API request failed');
+                throw new ProviderException('Gemini API request failed', ProviderException::reasonFromCurl($this->curl));
             }
             if (!\is_object($response)) {
                 throw new ProviderException('Invalid Gemini response');
@@ -164,7 +166,7 @@ final class Gemini extends AbstractProvider implements CompletionProviderInterfa
         try {
             return $this->curl->post(self::API_ROOT . $model . ':generateContent', $payload);
         } catch (\Throwable $e) {
-            throw new ProviderException('Gemini request failed');
+            throw new ProviderException('Gemini request failed', ProviderException::reasonFromCurl($this->curl));
         }
     }
 

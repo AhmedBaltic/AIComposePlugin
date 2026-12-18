@@ -143,6 +143,7 @@ final class SearchGatewayTest extends TestCase
 
         self::assertSame('lexical', $result['mode']);
         self::assertSame([6], array_column($result['hits'], 'uid_l'));
+        self::assertSame(['vector_down'], $result['failed']);
     }
 
     public function testSearchIsUnavailableWhenBothSearchesFail(): void
@@ -151,14 +152,14 @@ final class SearchGatewayTest extends TestCase
             throw new \RuntimeException('Mail search failed');
         });
 
-        self::assertSame(['hits' => [], 'mode' => 'unavailable'], $result);
+        self::assertSame(['hits' => [], 'mode' => 'unavailable', 'failed' => ['keyword_down', 'vector_down']], $result);
     }
 
     public function testNoKeywordHitsWithVectorSearchDownIsStillEmpty(): void
     {
         $result = self::offlineGateway()->search(1, 'Lindqvist price', static fn (): array => []);
 
-        self::assertSame(['hits' => [], 'mode' => 'empty'], $result);
+        self::assertSame(['hits' => [], 'mode' => 'empty', 'failed' => ['vector_down']], $result);
     }
 
     public function testConstructorRejectsMissingConfiguration(): void

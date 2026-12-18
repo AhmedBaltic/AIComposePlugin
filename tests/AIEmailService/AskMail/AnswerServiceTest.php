@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace HercegDoo\AIComposePlugin\Tests\AIEmailService\AskMail;
 
 use HercegDoo\AIComposePlugin\AIEmailService\AskMail\AnswerService;
+use HercegDoo\AIComposePlugin\AIEmailService\AskMail\InvalidAnswerException;
 use HercegDoo\AIComposePlugin\AIEmailService\Prompt\EmailPrompt;
 use HercegDoo\AIComposePlugin\AIEmailService\Providers\CompletionProviderInterface;
 use PHPUnit\Framework\TestCase;
@@ -87,6 +88,30 @@ final class AnswerServiceTest extends TestCase
 
         self::assertSame('', $result['answer']);
         self::assertFalse($result['unverified']);
+    }
+
+    /**
+     * A reply that is not the expected JSON object throws InvalidAnswerException; AskMailAction
+     * then shows the verified mails without an answer and logs reason=bad_json.
+     *
+     * @dataProvider provideBrokenModelReplyThrowsInvalidAnswerExceptionCases
+     */
+    public function testBrokenModelReplyThrowsInvalidAnswerException(string $reply): void
+    {
+        $this->expectException(InvalidAnswerException::class);
+
+        (new AnswerService(self::provider($reply), []))->answer('What database does Project Atlas use?', self::atlasSources());
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function provideBrokenModelReplyThrowsInvalidAnswerExceptionCases(): iterable
+    {
+        yield 'plain text' => ['Atlas uses PostgreSQL [1].'];
+        yield 'cut-off JSON' => ['{"answer":"Atlas uses Postgre'];
+        yield 'invalid JSON' => ['{"answer":"Atlas", citations:[1]}'];
+        yield 'answer is not a string' => ['{"answer":42,"citations":[1]}'];
+        yield 'answer missing' => ['{"citations":[1]}'];
+        yield 'empty reply' => [''];
     }
 
     public function testMailIsWrappedInMarkersItCannotFake(): void

@@ -218,6 +218,29 @@ final class OpenAITest extends TestCase
         self::assertStringNotContainsString('Private generated response', json_encode($lines));
     }
 
+    public function testFailureReasonNamesMissingKeyAndHttpStatus(): void
+    {
+        try {
+            (new OpenAI($this->createMock(Curl::class)))->complete(new EmailPrompt('System', 'User'), ['model' => 'gpt-4.1']);
+            self::fail('Expected provider error');
+        } catch (ProviderException $e) {
+            self::assertSame('missing_key', $e->getReason());
+        }
+
+        $curl = $this->createMock(Curl::class);
+        $curl->error = true;
+        $curl->httpError = true;
+        $curl->errorCode = 429;
+        $curl->httpStatusCode = 429;
+        $curl->method('post')->willReturn((object) []);
+        try {
+            (new OpenAI($curl))->complete(new EmailPrompt('System', 'User'), ['apiKey' => 'key', 'model' => 'gpt-4.1']);
+            self::fail('Expected provider error');
+        } catch (ProviderException $e) {
+            self::assertSame('http_429', $e->getReason());
+        }
+    }
+
     public function testDebugLogRecordsSafeErrorDetailsWithoutProviderMessage(): void
     {
         $lines = [];
